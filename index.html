@@ -1,0 +1,3162 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0B0E14" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="The Prime" />
+    <title>The Prime · Organización y Entrenamiento</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      /* Reset base y adaptación segura para pantallas móviles y iPhone */
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+        -webkit-tap-highlight-color: transparent;
+      }
+
+      html,
+      body,
+      #root {
+        margin: 0;
+        padding: 0;
+        min-height: 100%;
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        overflow-x: hidden;
+      }
+
+      input,
+      select,
+      textarea,
+      button {
+        font-family: inherit;
+      }
+
+      /* Ocultar flechas nativas en campos numéricos para mantener un diseño limpio */
+      input[type='number']::-webkit-inner-spin-button,
+      input[type='number']::-webkit-outer-spin-button {
+        -webkit-appearance: none;
+        margin: 0;
+      }
+
+      input[type='number'] {
+        -moz-appearance: textfield;
+      }
+    </style>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  </head>
+  <body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+      const { useEffect, useMemo, useRef, useState } = React;
+
+      // Clave principal de persistencia local en el navegador
+      const STORAGE_KEY = 'miespacio_personal_v1';
+      const SHORT_DAYS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+
+      // Rutina semanal base de entrenamiento
+      const WORKOUT_DAYS = [
+        { key: 'lun', label: 'Lunes', defaultMuscle: 'Pecho / Hombro / Tríceps' },
+        { key: 'mar', label: 'Martes', defaultMuscle: 'Espalda / Hombro posterior / Bíceps' },
+        { key: 'mie', label: 'Miércoles', defaultMuscle: 'Pierna completa' },
+        { key: 'jue', label: 'Jueves', defaultMuscle: 'Pecho / Hombro / Tríceps' },
+        { key: 'vie', label: 'Viernes', defaultMuscle: 'Espalda / Hombro posterior / Bíceps' },
+      ];
+
+      // Días de lunes a viernes para el seguimiento de peso corporal
+      const BODY_WEEK_DAYS = [
+        { offset: 0, short: 'Lun', label: 'Lunes' },
+        { offset: 1, short: 'Mar', label: 'Martes' },
+        { offset: 2, short: 'Mié', label: 'Miércoles' },
+        { offset: 3, short: 'Jue', label: 'Jueves' },
+        { offset: 4, short: 'Vie', label: 'Viernes' },
+      ];
+
+      // Medidas corporales semanales (enfocadas en los lunes)
+      const BODY_FIELDS = [
+        { key: 'pecho', label: 'Pecho' },
+        { key: 'abdomen', label: 'Abdomen' },
+        { key: 'brazoContraido', label: 'Brazo contraído' },
+        { key: 'brazoRelajado', label: 'Brazo relajado' },
+        { key: 'cuadriceps', label: 'Cuádriceps' },
+        { key: 'cadera', label: 'Cadera' },
+        { key: 'gemelo', label: 'Gemelo' },
+      ];
+
+      function pad(n) {
+        return String(n).padStart(2, '0');
+      }
+
+      // Convierte una fecha a formato YYYY-MM-DD usando zona horaria local
+      function toISODate(date) {
+        const d = new Date(date);
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+      }
+
+      // Parsea de forma segura un string YYYY-MM-DD a mediodía local para evitar desfases de día
+      function parseISODate(iso) {
+        const [y, m, d] = (iso || '').split('-').map(Number);
+        if (!y || !m || !d) return new Date();
+        return new Date(y, m - 1, d, 12, 0, 0);
+      }
+
+      // Devuelve el lunes correspondiente a la fecha indicada
+      function getMondayISO(dateInput = new Date()) {
+        const d = typeof dateInput === 'string' ? parseISODate(dateInput) : new Date(dateInput);
+        d.setHours(12, 0, 0, 0);
+        const day = d.getDay();
+        const diff = day === 0 ? -6 : 1 - day;
+        d.setDate(d.getDate() + diff);
+        return toISODate(d);
+      }
+
+      // Suma o resta días a una fecha ISO
+      function addDaysISO(iso, days) {
+        const d = parseISODate(iso);
+        d.setDate(d.getDate() + days);
+        return toISODate(d);
+      }
+
+      function formatReadableDate(iso) {
+        const d = parseISODate(iso);
+        const raw = d.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' });
+        return raw.charAt(0).toUpperCase() + raw.slice(1);
+      }
+
+      function formatShortDate(iso) {
+        const d = parseISODate(iso);
+        return d.toLocaleDateString('es-ES', { day: '2-digit', month: 'short' });
+      }
+
+      function uid(prefix = 'id') {
+        return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+      }
+
+      // Crea la rutina inicial manteniendo Elevaciones laterales y Press militar separados
+      function createInitialWorkoutRoutine() {
+        const makeEx = (name, seriesCount, kind = 'normal') => ({
+          id: uid('ex'),
+          name,
+          seriesCount,
+          kind,
+          completed: false,
+          sets: Array.from({ length: seriesCount }, () => ({ kg: '', reps: '' })),
+        });
+
+        const pechoDia = () => [
+          makeEx('Press inclinado en Smith', 3, 'normal'),
+          makeEx('Peck deck', 3, 'normal'),
+          makeEx('Cruce en polea', 3, 'normal'),
+          makeEx('Elevaciones laterales', 3, 'normal'),
+          makeEx('Press militar', 3, 'normal'),
+          makeEx('Hombro contra pared', 3, 'normal'),
+          makeEx('Extensión de tríceps en polea', 2, 'normal'),
+          makeEx('Katana en polea', 2, 'normal'),
+        ];
+
+        const espaldaDia = () => [
+          makeEx('Jalón en máquina', 3, 'normal'),
+          makeEx('Máquina pared', 3, 'normal'),
+          makeEx('Máquina tipo remo en T', 3, 'normal'),
+          makeEx('Remo unilateral', 3, 'normal'),
+          makeEx('Pájaros / Posterior', 3, 'normal'),
+          makeEx('Curl bayesian', 2, 'normal'),
+          makeEx('Curl martillo', 2, 'normal'),
+          makeEx('Curl predicador unilateral', 2, 'normal'),
+        ];
+
+        const piernaDia = () => [
+          makeEx('Sentadilla en Smith', 3, 'normal'),
+          makeEx('Extensión de cuádriceps', 3, 'normal'),
+          makeEx('Femoral sentado', 3, 'normal'),
+          makeEx('Aductores en máquina', 3, 'normal'),
+          makeEx('Abductores en máquina', 3, 'normal'),
+        ];
+
+        return {
+          lun: { muscle: 'Pecho / Hombro / Tríceps', completed: false, exercises: pechoDia() },
+          mar: { muscle: 'Espalda / Hombro posterior / Bíceps', completed: false, exercises: espaldaDia() },
+          mie: { muscle: 'Pierna completa', completed: false, exercises: piernaDia() },
+          jue: { muscle: 'Pecho / Hombro / Tríceps', completed: false, exercises: pechoDia() },
+          vie: { muscle: 'Espalda / Hombro posterior / Bíceps', completed: false, exercises: espaldaDia() },
+        };
+      }
+
+      // Garantiza que cada ejercicio tenga exactamente el número de series configurado
+      function normalizeSets(sets, seriesCount) {
+        const count = Math.max(1, Number(seriesCount) || 1);
+        const current = Array.isArray(sets) ? sets : [];
+        return Array.from({ length: count }, (_, idx) => ({
+          kg: current[idx]?.kg ?? '',
+          reps: current[idx]?.reps ?? '',
+        }));
+      }
+
+      // Separa automáticamente la superserie combinada de lunes/jueves en dos ejercicios independientes
+      function migrateSupersetExercisesInDay(dayObj, dayKey) {
+        if (!dayObj || !Array.isArray(dayObj.exercises)) return dayObj;
+        const nextExercises = [];
+
+        dayObj.exercises.forEach((ex) => {
+          const normName = String(ex?.name || '').trim().toLowerCase();
+          const isCombined =
+            (dayKey === 'lun' || dayKey === 'jue') &&
+            (normName === 'elevaciones laterales + press militar' ||
+              (normName.includes('elevaciones laterales') && normName.includes('press militar')));
+
+          if (isCombined) {
+            const sc = Math.max(1, Number(ex.seriesCount) || 3);
+            nextExercises.push({
+              id: `${ex.id}_el`,
+              name: 'Elevaciones laterales',
+              seriesCount: sc,
+              kind: 'normal',
+              completed: Boolean(ex.completed),
+              sets: normalizeSets(ex.sets, sc),
+            });
+            nextExercises.push({
+              id: `${ex.id}_pm`,
+              name: 'Press militar',
+              seriesCount: sc,
+              kind: 'normal',
+              completed: Boolean(ex.completed),
+              sets: Array.from({ length: sc }, () => ({ kg: '', reps: '' })),
+            });
+          } else {
+            const sc = Math.max(1, Number(ex.seriesCount) || 1);
+            nextExercises.push({
+              id: ex.id || uid('ex'),
+              name: ex.name || 'Ejercicio',
+              seriesCount: sc,
+              kind: ex.kind === 'superset' ? 'superset' : 'normal',
+              completed: Boolean(ex.completed),
+              sets: normalizeSets(ex.sets, sc),
+            });
+          }
+        });
+
+        return {
+          ...dayObj,
+          completed: Boolean(dayObj.completed),
+          exercises: nextExercises,
+        };
+      }
+
+      function createDefaultState() {
+        return {
+          theme: 'dark',
+          tasks: [],
+          shopping: [],
+          shoppingHistory: [],
+          purchaseTickets: [],
+          workoutRoutine: createInitialWorkoutRoutine(),
+          workoutLogs: {},
+          workoutSessions: [],
+          weightLogs: [],
+          measurementLogs: [],
+        };
+      }
+
+      // Carga y normaliza el estado almacenado en localStorage de forma segura
+      function loadState() {
+        try {
+          const raw = window.localStorage.getItem(STORAGE_KEY);
+          if (!raw) return createDefaultState();
+          const parsed = JSON.parse(raw);
+          const base = createDefaultState();
+          const mergedRoutine = { ...base.workoutRoutine };
+
+          WORKOUT_DAYS.forEach((d) => {
+            const incoming = parsed?.workoutRoutine?.[d.key];
+            if (incoming && Array.isArray(incoming.exercises)) {
+              mergedRoutine[d.key] = migrateSupersetExercisesInDay(
+                {
+                  muscle: incoming.muscle || d.defaultMuscle,
+                  completed: Boolean(incoming.completed),
+                  exercises: incoming.exercises,
+                },
+                d.key
+              );
+            }
+          });
+
+          const fallbackDate = toISODate(new Date());
+          const normalizedShopping = Array.isArray(parsed.shopping)
+            ? parsed.shopping.map((item) => ({
+                ...item,
+                dayDate: item.dayDate || fallbackDate,
+              }))
+            : [];
+
+          return {
+            theme: parsed.theme === 'light' ? 'light' : 'dark',
+            tasks: Array.isArray(parsed.tasks) ? parsed.tasks : [],
+            shopping: normalizedShopping,
+            shoppingHistory: Array.isArray(parsed.shoppingHistory) ? parsed.shoppingHistory : [],
+            purchaseTickets: Array.isArray(parsed.purchaseTickets) ? parsed.purchaseTickets : [],
+            workoutRoutine: mergedRoutine,
+            workoutLogs: parsed.workoutLogs && typeof parsed.workoutLogs === 'object' ? parsed.workoutLogs : {},
+            workoutSessions: Array.isArray(parsed.workoutSessions) ? parsed.workoutSessions : [],
+            weightLogs: Array.isArray(parsed.weightLogs) ? parsed.weightLogs : [],
+            measurementLogs: Array.isArray(parsed.measurementLogs) ? parsed.measurementLogs : [],
+          };
+        } catch {
+          return createDefaultState();
+        }
+      }
+
+      // Iconografía SVG limpia sin dependencias externas frágiles
+      const Icon = ({ name, size = 20, strokeWidth = 1.9, style }) => {
+        const props = {
+          width: size,
+          height: size,
+          viewBox: '0 0 24 24',
+          fill: 'none',
+          stroke: 'currentColor',
+          strokeWidth,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round',
+          style,
+        };
+        switch (name) {
+          case 'home':
+            return <svg {...props}><path d="M3 10.5L12 3l9 7.5" /><path d="M5 9.5V20h14V9.5" /></svg>;
+          case 'calendar':
+            return <svg {...props}><rect x="3" y="4" width="18" height="17" rx="3" /><path d="M16 2v4M8 2v4M3 10h18" /></svg>;
+          case 'dumbbell':
+            return <svg {...props}><path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11" /></svg>;
+          case 'cart':
+            return <svg {...props}><circle cx="9" cy="20" r="1.5" /><circle cx="18" cy="20" r="1.5" /><path d="M2.5 3h2.5l2.2 11.5a2 2 0 0 0 2 1.6h8.8a2 2 0 0 0 1.9-1.5L21.5 7H6.2" /></svg>;
+          case 'chart':
+            return <svg {...props}><path d="M3 3v18h18" /><path d="M7 15l4-4 3 3 5-6" /></svg>;
+          case 'plus':
+            return <svg {...props}><path d="M12 5v14M5 12h14" /></svg>;
+          case 'check':
+            return <svg {...props}><path d="M5 12.5l4.5 4.5L19 7" /></svg>;
+          case 'sun':
+            return <svg {...props}><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" /></svg>;
+          case 'moon':
+            return <svg {...props}><path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z" /></svg>;
+          case 'chevronDown':
+            return <svg {...props}><path d="M6 9l6 6 6-6" /></svg>;
+          case 'chevronUp':
+            return <svg {...props}><path d="M18 15l-6-6-6 6" /></svg>;
+          case 'chevronLeft':
+            return <svg {...props}><path d="M15 18l-6-6 6-6" /></svg>;
+          case 'chevronRight':
+            return <svg {...props}><path d="M9 18l6-6-6-6" /></svg>;
+          case 'trash':
+            return <svg {...props}><path d="M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /></svg>;
+          case 'edit':
+            return <svg {...props}><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" /></svg>;
+          case 'history':
+            return <svg {...props}><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5M12 7v5l3 2" /></svg>;
+          case 'download':
+            return <svg {...props}><path d="M12 3v12M7 10l5 5 5-5M4 20h16" /></svg>;
+          case 'upload':
+            return <svg {...props}><path d="M12 15V3M7 8l5-5 5 5M4 20h16" /></svg>;
+          case 'close':
+            return <svg {...props}><path d="M18 6L6 18M6 6l12 12" /></svg>;
+          default:
+            return null;
+        }
+      };
+
+      function ProgressBar({ value, color = '#38BDF8', trackColor, height = 8 }) {
+        const clamped = Math.max(0, Math.min(100, Number(value) || 0));
+        return (
+          <div style={{ width: '100%', height, borderRadius: 999, backgroundColor: trackColor, overflow: 'hidden' }}>
+            <div
+              style={{
+                width: `${clamped}%`,
+                height: '100%',
+                borderRadius: 999,
+                backgroundColor: color,
+                transition: 'width 320ms cubic-bezier(0.22, 1, 0.36, 1)',
+              }}
+            />
+          </div>
+        );
+      }
+
+      function CircularProgress({ percent, size = 76, stroke = 7, color = '#38BDF8', trackColor, textColor }) {
+        const clamped = Math.max(0, Math.min(100, Number(percent) || 0));
+        const r = (size - stroke) / 2;
+        const circumference = 2 * Math.PI * r;
+        const offset = circumference - (clamped / 100) * circumference;
+
+        return (
+          <div style={{ position: 'relative', width: size, height: size, flexShrink: 0 }}>
+            <svg width={size} height={size} style={{ transform: 'rotate(-90deg)' }}>
+              <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={trackColor} strokeWidth={stroke} />
+              <circle
+                cx={size / 2}
+                cy={size / 2}
+                r={r}
+                fill="none"
+                stroke={color}
+                strokeWidth={stroke}
+                strokeLinecap="round"
+                strokeDasharray={circumference}
+                strokeDashoffset={offset}
+                style={{ transition: 'stroke-dashoffset 360ms cubic-bezier(0.22, 1, 0.36, 1)' }}
+              />
+            </svg>
+            <div
+              style={{
+                position: 'absolute',
+                inset: 0,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: 15,
+                fontWeight: 700,
+                color: textColor,
+              }}
+            >
+              {Math.round(clamped)}%
+            </div>
+          </div>
+        );
+      }
+
+      function WeightChart({ logs, palette, isDark }) {
+        if (!logs || logs.length < 2) {
+          return (
+            <div
+              style={{
+                padding: '18px 14px',
+                borderRadius: 16,
+                backgroundColor: palette.subtleBg,
+                color: palette.textSecondary,
+                fontSize: 13,
+                textAlign: 'center',
+              }}
+            >
+              Registra al menos 2 pesos para ver la gráfica de evolución.
+            </div>
+          );
+        }
+        const ordered = [...logs].sort((a, b) => a.date.localeCompare(b.date));
+        const weights = ordered.map((item) => Number(item.weight));
+        const minW = Math.min(...weights);
+        const maxW = Math.max(...weights);
+        const span = maxW - minW === 0 ? 1 : maxW - minW;
+        const padMin = minW - span * 0.15;
+        const padMax = maxW + span * 0.15;
+        const w = 320;
+        const h = 138;
+        const leftPad = 36;
+        const rightPad = 14;
+        const topPad = 16;
+        const bottomPad = 24;
+        const plotW = w - leftPad - rightPad;
+        const plotH = h - topPad - bottomPad;
+
+        const points = ordered.map((item, idx) => {
+          const x = ordered.length === 1 ? leftPad + plotW / 2 : leftPad + (idx / (ordered.length - 1)) * plotW;
+          const ratio = (Number(item.weight) - padMin) / (padMax - padMin);
+          const y = topPad + plotH - ratio * plotH;
+          return { x, y, weight: item.weight, date: item.date };
+        });
+
+        const linePath = points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+        const areaPath = `${linePath} L ${points[points.length - 1].x.toFixed(1)} ${(topPad + plotH).toFixed(1)} L ${points[0].x.toFixed(1)} ${(topPad + plotH).toFixed(1)} Z`;
+
+        return (
+          <div style={{ width: '100%', overflow: 'hidden' }}>
+            <svg viewBox={`0 0 ${w} ${h}`} style={{ width: '100%', height: 'auto', display: 'block' }}>
+              <defs>
+                <linearGradient id="weightAreaGradPrime" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor={palette.info} stopOpacity={isDark ? '0.28' : '0.18'} />
+                  <stop offset="100%" stopColor={palette.info} stopOpacity="0.0" />
+                </linearGradient>
+              </defs>
+              {[0, 0.5, 1].map((tick) => {
+                const y = topPad + plotH - tick * plotH;
+                const val = (padMin + tick * (padMax - padMin)).toFixed(1);
+                return (
+                  <g key={tick}>
+                    <line x1={leftPad} x2={w - rightPad} y1={y} y2={y} stroke={palette.border} strokeDasharray="3 3" strokeWidth="1" />
+                    <text x={leftPad - 6} y={y + 3.5} textAnchor="end" fontSize="9.5" fill={palette.textMuted}>
+                      {val}
+                    </text>
+                  </g>
+                );
+              })}
+              <path d={areaPath} fill="url(#weightAreaGradPrime)" />
+              <path d={linePath} fill="none" stroke={palette.info} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+              {points.map((p, i) => (
+                <g key={i}>
+                  <circle cx={p.x} cy={p.y} r="3.8" fill={palette.cardBg} stroke={palette.info} strokeWidth="2.2" />
+                  <text x={p.x} y={h - 6} textAnchor="middle" fontSize="9" fill={palette.textMuted}>
+                    {formatShortDate(p.date)}
+                  </text>
+                </g>
+              ))}
+            </svg>
+          </div>
+        );
+      }
+
+      function App() {
+        const [state, setState] = useState(loadState);
+        const [tab, setTab] = useState('shop');
+        const [toast, setToast] = useState('');
+
+        const todayISO = useMemo(() => toISODate(new Date()), []);
+        const [weekStart, setWeekStart] = useState(() => getMondayISO(new Date()));
+        const [selectedDayISO, setSelectedDayISO] = useState(() => toISODate(new Date()));
+        const [onlyTodayTasks, setOnlyTodayTasks] = useState(false);
+
+        const [selectedWorkoutDay, setSelectedWorkoutDay] = useState(() => {
+          const dayIdx = new Date().getDay();
+          const map = { 1: 'lun', 2: 'mar', 3: 'mie', 4: 'jue', 5: 'vie' };
+          return map[dayIdx] || 'lun';
+        });
+        const [workoutDate, setWorkoutDate] = useState(() => toISODate(new Date()));
+        const [collapsedExercises, setCollapsedExercises] = useState({});
+        const [historyExerciseId, setHistoryExerciseId] = useState(null);
+        const [showWorkoutSessions, setShowWorkoutSessions] = useState(false);
+        const [editingMuscle, setEditingMuscle] = useState(false);
+        const [muscleDraft, setMuscleDraft] = useState('');
+        const [newExName, setNewExName] = useState('');
+        const [newExSeries, setNewExSeries] = useState(3);
+        const [newExKind, setNewExKind] = useState('normal');
+        const [showAddExerciseForm, setShowAddExerciseForm] = useState(false);
+
+        const [isSavingSession, setIsSavingSession] = useState(false);
+        const [savedSessionFingerprint, setSavedSessionFingerprint] = useState('');
+        const [confirmDeleteSessionId, setConfirmDeleteSessionId] = useState(null);
+        const [editingSessionId, setEditingSessionId] = useState(null);
+        const [editSessionDate, setEditSessionDate] = useState('');
+        const [editSessionMuscle, setEditSessionMuscle] = useState('');
+        const [editSessionEntries, setEditSessionEntries] = useState([]);
+
+        const [shopWeekStart, setShopWeekStart] = useState(() => getMondayISO(new Date()));
+        const [selectedShopDayISO, setSelectedShopDayISO] = useState(() => toISODate(new Date()));
+        const [shopName, setShopName] = useState('');
+        const [shopQty, setShopQty] = useState('');
+        const [shopCat, setShopCat] = useState('');
+        const [editingShopId, setEditingShopId] = useState(null);
+        const [editShopName, setEditShopName] = useState('');
+        const [editShopQty, setEditShopQty] = useState('');
+        const [editShopCat, setEditShopCat] = useState('');
+        const [showShopHistory, setShowShopHistory] = useState(false);
+        const [confirmResetShop, setConfirmResetShop] = useState(false);
+
+        const [showExpensePanel, setShowExpensePanel] = useState(false);
+        const [showTicketForm, setShowTicketForm] = useState(false);
+        const [ticketStore, setTicketStore] = useState('');
+        const [ticketAmount, setTicketAmount] = useState('');
+        const [ticketDate, setTicketDate] = useState(() => toISODate(new Date()));
+        const [ticketNote, setTicketNote] = useState('');
+        const [ticketPhoto, setTicketPhoto] = useState('');
+        const [selectedExpenseWeek, setSelectedExpenseWeek] = useState(() => getMondayISO(new Date()));
+        const [previewTicket, setPreviewTicket] = useState(null);
+
+        const [bodyWeekStart, setBodyWeekStart] = useState(() => getMondayISO(new Date()));
+        const [selectedBodyDayOffset, setSelectedBodyDayOffset] = useState(() => {
+          const dayIdx = new Date().getDay();
+          if (dayIdx >= 1 && dayIdx <= 5) return dayIdx - 1;
+          return 0;
+        });
+        const [showWeeklyAverageBox, setShowWeeklyAverageBox] = useState(false);
+        const [weightFormOpen, setWeightFormOpen] = useState(false);
+        const [measureFormOpen, setMeasureFormOpen] = useState(false);
+        const [weightInput, setWeightInput] = useState('');
+        const [weightDate, setWeightDate] = useState(() => toISODate(new Date()));
+        const [weightNote, setWeightNote] = useState('');
+        const [measureDate, setMeasureDate] = useState(() => getMondayISO(new Date()));
+        const [measureValues, setMeasureValues] = useState(() => Object.fromEntries(BODY_FIELDS.map((f) => [f.key, ''])));
+
+        const [taskModalOpen, setTaskModalOpen] = useState(false);
+        const [editingTaskId, setEditingTaskId] = useState(null);
+        const [taskTitle, setTaskTitle] = useState('');
+        const [taskDesc, setTaskDesc] = useState('');
+        const [taskTime, setTaskTime] = useState('');
+        const [taskDate, setTaskDate] = useState(() => toISODate(new Date()));
+
+        const [quickAddOpen, setQuickAddOpen] = useState(false);
+        const [quickMode, setQuickMode] = useState('task');
+
+        const fileInputRef = useRef(null);
+        const toastTimerRef = useRef(null);
+
+        useEffect(() => {
+          try {
+            window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+          } catch {
+            // Evita fallos si el almacenamiento local está lleno o bloqueado
+          }
+        }, [state]);
+
+        useEffect(() => {
+          const bg = state.theme === 'dark' ? '#0B0E14' : '#F4F6F9';
+          document.documentElement.style.backgroundColor = bg;
+          document.body.style.backgroundColor = bg;
+        }, [state.theme]);
+
+        useEffect(() => {
+          return () => {
+            if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+          };
+        }, []);
+
+        const showToast = (msg) => {
+          setToast(msg);
+          if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+          toastTimerRef.current = window.setTimeout(() => setToast(''), 2200);
+        };
+
+        const isDark = state.theme !== 'light';
+        const palette = useMemo(
+          () =>
+            isDark
+              ? {
+                  bg: '#0B0E14',
+                  cardBg: '#121722',
+                  elevatedBg: '#182030',
+                  subtleBg: '#161D2B',
+                  border: '#243044',
+                  textPrimary: '#F3F6FA',
+                  textSecondary: '#9FB0C7',
+                  textMuted: '#6B7C93',
+                  accent: '#38BDF8',
+                  accentSoft: 'rgba(56, 189, 248, 0.14)',
+                  info: '#38BDF8',
+                  infoSoft: 'rgba(56, 189, 248, 0.14)',
+                  danger: '#F87171',
+                  dockBg: 'rgba(18, 23, 34, 0.92)',
+                  shadow: '0 8px 24px rgba(0, 0, 0, 0.36)',
+                }
+              : {
+                  bg: '#F4F6F9',
+                  cardBg: '#FFFFFF',
+                  elevatedBg: '#F8FAFC',
+                  subtleBg: '#EEF2F6',
+                  border: '#E2E8F0',
+                  textPrimary: '#0F172A',
+                  textSecondary: '#475569',
+                  textMuted: '#64748B',
+                  accent: '#0284C7',
+                  accentSoft: 'rgba(2, 132, 199, 0.11)',
+                  info: '#0284C7',
+                  infoSoft: 'rgba(2, 132, 199, 0.11)',
+                  danger: '#DC2626',
+                  dockBg: 'rgba(255, 255, 255, 0.92)',
+                  shadow: '0 6px 20px rgba(15, 23, 42, 0.06)',
+                },
+          [isDark]
+        );
+
+        const greeting = useMemo(() => {
+          const h = new Date().getHours();
+          if (h < 13) return 'Buenos días';
+          if (h < 20) return 'Buenas tardes';
+          return 'Buenas noches';
+        }, []);
+
+        const todayTasks = useMemo(() => state.tasks.filter((t) => t.date === todayISO), [state.tasks, todayISO]);
+        const todayCompletedCount = todayTasks.filter((t) => t.completed).length;
+        const todayPercent = todayTasks.length > 0 ? Math.round((todayCompletedCount / todayTasks.length) * 100) : 0;
+
+        const weekDays = useMemo(() => Array.from({ length: 7 }, (_, i) => addDaysISO(weekStart, i)), [weekStart]);
+        const weekEndISO = addDaysISO(weekStart, 6);
+
+        const agendaDaySummaries = useMemo(() => {
+          return weekDays.map((iso, idx) => {
+            const dayList = state.tasks.filter((t) => t.date === iso);
+            const done = dayList.filter((t) => t.completed).length;
+            const pct = dayList.length > 0 ? Math.round((done / dayList.length) * 100) : 0;
+            return {
+              iso,
+              short: SHORT_DAYS[idx],
+              dayNum: parseISODate(iso).getDate(),
+              total: dayList.length,
+              done,
+              pct,
+            };
+          });
+        }, [weekDays, state.tasks]);
+
+        const visibleAgendaTasks = useMemo(() => {
+          const base = onlyTodayTasks
+            ? state.tasks.filter((t) => t.date === todayISO)
+            : state.tasks.filter((t) => t.date === selectedDayISO);
+          return [...base].sort((a, b) => {
+            if (a.completed !== b.completed) return a.completed ? 1 : -1;
+            if (a.time && b.time) return a.time.localeCompare(b.time);
+            if (a.time) return -1;
+            if (b.time) return 1;
+            return 0;
+          });
+        }, [state.tasks, onlyTodayTasks, todayISO, selectedDayISO]);
+
+        const shopWeekDays = useMemo(() => Array.from({ length: 7 }, (_, i) => addDaysISO(shopWeekStart, i)), [shopWeekStart]);
+        const dayShoppingItems = useMemo(
+          () => state.shopping.filter((i) => (i.dayDate || todayISO) === selectedShopDayISO),
+          [state.shopping, selectedShopDayISO, todayISO]
+        );
+        const pendingShop = useMemo(() => dayShoppingItems.filter((i) => !i.bought), [dayShoppingItems]);
+        const boughtShop = useMemo(() => dayShoppingItems.filter((i) => i.bought), [dayShoppingItems]);
+        const shopPercent = dayShoppingItems.length > 0 ? Math.round((boughtShop.length / dayShoppingItems.length) * 100) : 0;
+
+        const currentWorkoutDay = state.workoutRoutine[selectedWorkoutDay] || { muscle: '', completed: false, exercises: [] };
+        const workoutTotalEx = currentWorkoutDay.exercises.length;
+        const workoutDoneEx = currentWorkoutDay.exercises.filter((e) => e.completed).length;
+        const workoutPercent = workoutTotalEx > 0 ? Math.round((workoutDoneEx / workoutTotalEx) * 100) : 0;
+
+        const currentSessionFingerprint = useMemo(() => {
+          const payload = currentWorkoutDay.exercises.map((ex) => ({
+            id: ex.id,
+            completed: Boolean(ex.completed),
+            sets: normalizeSets(ex.sets, ex.seriesCount),
+          }));
+          return JSON.stringify({
+            day: selectedWorkoutDay,
+            date: workoutDate || todayISO,
+            muscle: currentWorkoutDay.muscle,
+            exercises: payload,
+          });
+        }, [selectedWorkoutDay, workoutDate, todayISO, currentWorkoutDay]);
+
+        const isCurrentSessionAlreadySaved = useMemo(() => {
+          if (savedSessionFingerprint && savedSessionFingerprint === currentSessionFingerprint) {
+            return true;
+          }
+          return state.workoutSessions.some(
+            (s) =>
+              s.dayKey === selectedWorkoutDay &&
+              s.date === (workoutDate || todayISO) &&
+              s.fingerprint &&
+              s.fingerprint === currentSessionFingerprint
+          );
+        }, [savedSessionFingerprint, currentSessionFingerprint, state.workoutSessions, selectedWorkoutDay, workoutDate, todayISO]);
+
+        const weeklyExpenseGroups = useMemo(() => {
+          const map = {};
+          (state.purchaseTickets || []).forEach((tk) => {
+            const mon = getMondayISO(tk.date || todayISO);
+            if (!map[mon]) {
+              map[mon] = {
+                weekStart: mon,
+                weekEnd: addDaysISO(mon, 6),
+                totalAmount: 0,
+                count: 0,
+                tickets: [],
+              };
+            }
+            const amt = Number(tk.amount) || 0;
+            map[mon].totalAmount += amt;
+            map[mon].count += 1;
+            map[mon].tickets.push(tk);
+          });
+          const currentMon = getMondayISO(todayISO);
+          if (!map[currentMon]) {
+            map[currentMon] = {
+              weekStart: currentMon,
+              weekEnd: addDaysISO(currentMon, 6),
+              totalAmount: 0,
+              count: 0,
+              tickets: [],
+            };
+          }
+          return Object.values(map).sort((a, b) => b.weekStart.localeCompare(a.weekStart));
+        }, [state.purchaseTickets, todayISO]);
+
+        const activeExpenseWeek = useMemo(() => {
+          return (
+            weeklyExpenseGroups.find((w) => w.weekStart === selectedExpenseWeek) ||
+            weeklyExpenseGroups[0] || {
+              weekStart: getMondayISO(todayISO),
+              weekEnd: addDaysISO(getMondayISO(todayISO), 6),
+              totalAmount: 0,
+              count: 0,
+              tickets: [],
+            }
+          );
+        }, [weeklyExpenseGroups, selectedExpenseWeek, todayISO]);
+
+        const currentWeekExpense = useMemo(() => {
+          const curMon = getMondayISO(todayISO);
+          return (
+            weeklyExpenseGroups.find((w) => w.weekStart === curMon) || {
+              weekStart: curMon,
+              weekEnd: addDaysISO(curMon, 6),
+              totalAmount: 0,
+              count: 0,
+              tickets: [],
+            }
+          );
+        }, [weeklyExpenseGroups, todayISO]);
+
+        const sortedWeights = useMemo(
+          () => [...state.weightLogs].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt),
+          [state.weightLogs]
+        );
+        const latestWeight = sortedWeights[0] || null;
+
+        const bodyWeekDaysData = useMemo(() => {
+          return BODY_WEEK_DAYS.map((d) => {
+            const iso = addDaysISO(bodyWeekStart, d.offset);
+            const dayLogs = [...state.weightLogs]
+              .filter((w) => w.date === iso)
+              .sort((a, b) => b.createdAt - a.createdAt);
+            return {
+              ...d,
+              iso,
+              latest: dayLogs[0] || null,
+              logs: dayLogs,
+            };
+          });
+        }, [bodyWeekStart, state.weightLogs]);
+
+        const selectedBodyDay = bodyWeekDaysData[selectedBodyDayOffset] || bodyWeekDaysData[0];
+
+        const bodyWeekAverage = useMemo(() => {
+          const valid = bodyWeekDaysData.map((d) => d.latest).filter(Boolean);
+          if (valid.length === 0) return null;
+          const sum = valid.reduce((acc, item) => acc + Number(item.weight || 0), 0);
+          return {
+            avg: +(sum / valid.length).toFixed(2),
+            count: valid.length,
+          };
+        }, [bodyWeekDaysData]);
+
+        const mondayMeasurements = useMemo(() => {
+          return [...state.measurementLogs]
+            .filter((m) => parseISODate(m.date).getDay() === 1)
+            .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
+        }, [state.measurementLogs]);
+
+        const openNewTaskModal = (defaultDate = selectedDayISO) => {
+          setEditingTaskId(null);
+          setTaskTitle('');
+          setTaskDesc('');
+          setTaskTime('');
+          setTaskDate(defaultDate || todayISO);
+          setTaskModalOpen(true);
+        };
+        const openEditTaskModal = (task) => {
+          setEditingTaskId(task.id);
+          setTaskTitle(task.title);
+          setTaskDesc(task.description || '');
+          setTaskTime(task.time || '');
+          setTaskDate(task.date);
+          setTaskModalOpen(true);
+        };
+        const saveTaskForm = (e) => {
+          e.preventDefault();
+          const cleanTitle = taskTitle.trim();
+          if (!cleanTitle) return;
+          if (editingTaskId) {
+            setState((prev) => ({
+              ...prev,
+              tasks: prev.tasks.map((t) =>
+                t.id === editingTaskId ? { ...t, title: cleanTitle, description: taskDesc.trim(), time: taskTime, date: taskDate } : t
+              ),
+            }));
+            showToast('Tarea actualizada');
+          } else {
+            const newTask = {
+              id: uid('task'),
+              title: cleanTitle,
+              description: taskDesc.trim(),
+              time: taskTime,
+              date: taskDate || todayISO,
+              completed: false,
+              createdAt: Date.now(),
+            };
+            setState((prev) => ({ ...prev, tasks: [...prev.tasks, newTask] }));
+            setSelectedDayISO(newTask.date);
+            setWeekStart(getMondayISO(newTask.date));
+            showToast('Tarea añadida');
+          }
+          setTaskModalOpen(false);
+        };
+        const toggleTask = (id) =>
+          setState((prev) => ({ ...prev, tasks: prev.tasks.map((t) => (t.id === id ? { ...t, completed: !t.completed } : t)) }));
+        const deleteTask = (id) => {
+          setState((prev) => ({ ...prev, tasks: prev.tasks.filter((t) => t.id !== id) }));
+          showToast('Tarea eliminada');
+        };
+        const moveTaskDay = (taskId, newDate) => {
+          setState((prev) => ({ ...prev, tasks: prev.tasks.map((t) => (t.id === taskId ? { ...t, date: newDate } : t)) }));
+          setSelectedDayISO(newDate);
+          setWeekStart(getMondayISO(newDate));
+          showToast(`Movida al ${formatShortDate(newDate)}`);
+        };
+
+        const updateSetField = (exerciseId, setIndex, field, value) => {
+          setState((prev) => {
+            const dayData = prev.workoutRoutine[selectedWorkoutDay];
+            if (!dayData) return prev;
+            const updatedExercises = dayData.exercises.map((ex) => {
+              if (ex.id !== exerciseId) return ex;
+              const nextSets = normalizeSets(ex.sets, ex.seriesCount).map((s, idx) =>
+                idx === setIndex ? { ...s, [field]: value } : s
+              );
+              return { ...ex, sets: nextSets };
+            });
+            return {
+              ...prev,
+              workoutRoutine: { ...prev.workoutRoutine, [selectedWorkoutDay]: { ...dayData, exercises: updatedExercises } },
+            };
+          });
+        };
+
+        const toggleExerciseCompleted = (exerciseId) => {
+          setState((prev) => {
+            const dayData = prev.workoutRoutine[selectedWorkoutDay];
+            if (!dayData) return prev;
+            const updatedExercises = dayData.exercises.map((ex) => (ex.id === exerciseId ? { ...ex, completed: !ex.completed } : ex));
+            return {
+              ...prev,
+              workoutRoutine: { ...prev.workoutRoutine, [selectedWorkoutDay]: { ...dayData, exercises: updatedExercises } },
+            };
+          });
+        };
+
+        const toggleExerciseCollapse = (exerciseId) =>
+          setCollapsedExercises((prev) => ({ ...prev, [exerciseId]: !prev[exerciseId] }));
+        const setAllExercisesCollapsed = (collapse) => {
+          const next = {};
+          currentWorkoutDay.exercises.forEach((ex) => {
+            next[ex.id] = collapse;
+          });
+          setCollapsedExercises(next);
+        };
+
+        const saveMuscleGroup = () => {
+          setState((prev) => ({
+            ...prev,
+            workoutRoutine: {
+              ...prev.workoutRoutine,
+              [selectedWorkoutDay]: {
+                ...prev.workoutRoutine[selectedWorkoutDay],
+                muscle: muscleDraft.trim() || WORKOUT_DAYS.find((d) => d.key === selectedWorkoutDay)?.defaultMuscle || '',
+              },
+            },
+          }));
+          setEditingMuscle(false);
+          showToast('Grupo muscular actualizado');
+        };
+
+        const addCustomExercise = (e) => {
+          e.preventDefault();
+          const clean = newExName.trim();
+          if (!clean) return;
+          const sc = Math.max(1, Math.min(8, Number(newExSeries) || 3));
+          const ex = {
+            id: uid('ex'),
+            name: clean,
+            seriesCount: sc,
+            kind: newExKind === 'superset' ? 'superset' : 'normal',
+            completed: false,
+            sets: Array.from({ length: sc }, () => ({ kg: '', reps: '' })),
+          };
+          setState((prev) => ({
+            ...prev,
+            workoutRoutine: {
+              ...prev.workoutRoutine,
+              [selectedWorkoutDay]: {
+                ...prev.workoutRoutine[selectedWorkoutDay],
+                exercises: [...prev.workoutRoutine[selectedWorkoutDay].exercises, ex],
+              },
+            },
+          }));
+          setNewExName('');
+          setNewExSeries(3);
+          setNewExKind('normal');
+          setShowAddExerciseForm(false);
+          showToast('Ejercicio añadido');
+        };
+
+        const deleteExercise = (exerciseId) => {
+          setState((prev) => ({
+            ...prev,
+            workoutRoutine: {
+              ...prev.workoutRoutine,
+              [selectedWorkoutDay]: {
+                ...prev.workoutRoutine[selectedWorkoutDay],
+                exercises: prev.workoutRoutine[selectedWorkoutDay].exercises.filter((e) => e.id !== exerciseId),
+              },
+            },
+          }));
+          showToast('Ejercicio eliminado');
+        };
+
+        // Guarda una sesión evitando duplicados por huella de estado/fecha/día
+        const finishAndSaveWorkoutSession = () => {
+          if (isSavingSession || isCurrentSessionAlreadySaved) return;
+          setIsSavingSession(true);
+          try {
+            const entries = currentWorkoutDay.exercises.map((ex) => ({
+              exerciseId: ex.id,
+              exerciseName: ex.name,
+              seriesCount: ex.seriesCount,
+              kind: ex.kind,
+              completed: ex.completed,
+              sets: normalizeSets(ex.sets, ex.seriesCount),
+            }));
+            const sessionDate = workoutDate || todayISO;
+            const fingerprint = currentSessionFingerprint;
+            const sessionRecord = {
+              id: uid('sess'),
+              dayKey: selectedWorkoutDay,
+              dayLabel: WORKOUT_DAYS.find((d) => d.key === selectedWorkoutDay)?.label || selectedWorkoutDay,
+              muscle: currentWorkoutDay.muscle,
+              date: sessionDate,
+              savedAt: Date.now(),
+              fingerprint,
+              completedCount: entries.filter((e) => e.completed).length,
+              totalCount: entries.length,
+              entries,
+            };
+
+            setState((prev) => {
+              const nextLogs = { ...prev.workoutLogs };
+              entries.forEach((entry) => {
+                const hasAnyData = entry.sets.some((s) => String(s.kg).trim() !== '' || String(s.reps).trim() !== '');
+                if (hasAnyData || entry.completed) {
+                  const prevList = Array.isArray(nextLogs[entry.exerciseId]) ? nextLogs[entry.exerciseId] : [];
+                  const filteredPrev = prevList.filter((item) => item.sessionId !== sessionRecord.id);
+                  nextLogs[entry.exerciseId] = [
+                    { id: uid('wlog'), sessionId: sessionRecord.id, date: sessionRecord.date, savedAt: sessionRecord.savedAt, sets: entry.sets },
+                    ...filteredPrev,
+                  ];
+                }
+              });
+              return {
+                ...prev,
+                workoutRoutine: {
+                  ...prev.workoutRoutine,
+                  [selectedWorkoutDay]: { ...prev.workoutRoutine[selectedWorkoutDay], completed: true },
+                },
+                workoutLogs: nextLogs,
+                workoutSessions: [sessionRecord, ...prev.workoutSessions],
+              };
+            });
+
+            setSavedSessionFingerprint(fingerprint);
+            showToast('Sesión guardada');
+          } finally {
+            setIsSavingSession(false);
+          }
+        };
+
+        // Elimina una sesión guardada y limpia sus entradas del historial por ejercicio
+        const deleteSavedSession = (sessionId) => {
+          if (!sessionId) return;
+          setState((prev) => {
+            const targetSession = prev.workoutSessions.find((s) => s.id === sessionId);
+            const remainingSessions = prev.workoutSessions.filter((s) => s.id !== sessionId);
+            const nextLogs = { ...prev.workoutLogs };
+
+            Object.keys(nextLogs).forEach((exId) => {
+              if (Array.isArray(nextLogs[exId])) {
+                nextLogs[exId] = nextLogs[exId].filter((item) => item.sessionId !== sessionId);
+              }
+            });
+
+            const nextRoutine = { ...prev.workoutRoutine };
+            if (targetSession?.dayKey && nextRoutine[targetSession.dayKey]) {
+              const stillHasSessionForDay = remainingSessions.some((s) => s.dayKey === targetSession.dayKey);
+              if (!stillHasSessionForDay) {
+                nextRoutine[targetSession.dayKey] = {
+                  ...nextRoutine[targetSession.dayKey],
+                  completed: false,
+                };
+              }
+            }
+
+            return {
+              ...prev,
+              workoutRoutine: nextRoutine,
+              workoutSessions: remainingSessions,
+              workoutLogs: nextLogs,
+            };
+          });
+
+          setSavedSessionFingerprint('');
+          setConfirmDeleteSessionId(null);
+          if (editingSessionId === sessionId) {
+            setEditingSessionId(null);
+          }
+          showToast('Sesión eliminada');
+        };
+
+        const openEditSavedSession = (sess) => {
+          setConfirmDeleteSessionId(null);
+          setEditingSessionId(sess.id);
+          setEditSessionDate(sess.date || todayISO);
+          setEditSessionMuscle(sess.muscle || '');
+          setEditSessionEntries(
+            (sess.entries || []).map((en) => ({
+              exerciseId: en.exerciseId,
+              exerciseName: en.exerciseName,
+              seriesCount: en.seriesCount || (en.sets ? en.sets.length : 1),
+              kind: en.kind || 'normal',
+              completed: Boolean(en.completed),
+              sets: normalizeSets(en.sets, en.seriesCount || (en.sets ? en.sets.length : 1)),
+            }))
+          );
+        };
+
+        const updateEditSessionSet = (exIdx, setIdx, field, val) => {
+          setEditSessionEntries((prev) =>
+            prev.map((en, i) => {
+              if (i !== exIdx) return en;
+              const nextSets = normalizeSets(en.sets, en.seriesCount).map((s, j) => (j === setIdx ? { ...s, [field]: val } : s));
+              return { ...en, sets: nextSets };
+            })
+          );
+        };
+
+        const toggleEditSessionEntryCompleted = (exIdx) => {
+          setEditSessionEntries((prev) => prev.map((en, i) => (i === exIdx ? { ...en, completed: !en.completed } : en)));
+        };
+
+        // Actualiza una sesión guardada en su sitio sin crear duplicados
+        const saveEditedSession = (e) => {
+          e.preventDefault();
+          if (!editingSessionId) return;
+          const cleanDate = editSessionDate || todayISO;
+          const cleanMuscle = editSessionMuscle.trim();
+          const completedCount = editSessionEntries.filter((x) => x.completed).length;
+          const totalCount = editSessionEntries.length;
+
+          setState((prev) => {
+            const updatedSessions = prev.workoutSessions.map((s) =>
+              s.id === editingSessionId
+                ? {
+                    ...s,
+                    date: cleanDate,
+                    muscle: cleanMuscle || s.muscle,
+                    completedCount,
+                    totalCount,
+                    entries: editSessionEntries,
+                    updatedAt: Date.now(),
+                  }
+                : s
+            );
+
+            const nextLogs = { ...prev.workoutLogs };
+            editSessionEntries.forEach((en) => {
+              const hasAnyData = en.sets.some((st) => String(st.kg).trim() !== '' || String(st.reps).trim() !== '');
+              const existingList = Array.isArray(nextLogs[en.exerciseId]) ? nextLogs[en.exerciseId] : [];
+              const withoutSession = existingList.filter((item) => item.sessionId !== editingSessionId);
+              if (hasAnyData || en.completed) {
+                nextLogs[en.exerciseId] = [
+                  { id: uid('wlog'), sessionId: editingSessionId, date: cleanDate, savedAt: Date.now(), sets: en.sets },
+                  ...withoutSession,
+                ];
+              } else {
+                nextLogs[en.exerciseId] = withoutSession;
+              }
+            });
+
+            return {
+              ...prev,
+              workoutSessions: updatedSessions,
+              workoutLogs: nextLogs,
+            };
+          });
+
+          setEditingSessionId(null);
+          showToast('Sesión actualizada');
+        };
+
+        const addShoppingItem = (nameVal, qtyVal, catVal, targetDayDate = selectedShopDayISO) => {
+          const clean = (nameVal || '').trim();
+          if (!clean) return;
+          setState((prev) => ({
+            ...prev,
+            shopping: [
+              ...prev.shopping,
+              {
+                id: uid('shop'),
+                name: clean,
+                qty: (qtyVal || '').trim(),
+                category: (catVal || '').trim(),
+                dayDate: targetDayDate || todayISO,
+                bought: false,
+                createdAt: Date.now(),
+              },
+            ],
+          }));
+          showToast('Producto añadido');
+        };
+        const handleShopSubmit = (e) => {
+          e.preventDefault();
+          if (!shopName.trim()) return;
+          addShoppingItem(shopName, shopQty, shopCat, selectedShopDayISO);
+          setShopName('');
+          setShopQty('');
+          setShopCat('');
+        };
+        const toggleShopBought = (id) =>
+          setState((prev) => ({ ...prev, shopping: prev.shopping.map((i) => (i.id === id ? { ...i, bought: !i.bought } : i)) }));
+        const startEditShop = (item) => {
+          setEditingShopId(item.id);
+          setEditShopName(item.name);
+          setEditShopQty(item.qty || '');
+          setEditShopCat(item.category || '');
+        };
+        const saveEditShop = (id) => {
+          if (!editShopName.trim()) return;
+          setState((prev) => ({
+            ...prev,
+            shopping: prev.shopping.map((i) =>
+              i.id === id ? { ...i, name: editShopName.trim(), qty: editShopQty.trim(), category: editShopCat.trim() } : i
+            ),
+          }));
+          setEditingShopId(null);
+          showToast('Producto actualizado');
+        };
+        const deleteShopItem = (id) => {
+          setState((prev) => ({ ...prev, shopping: prev.shopping.filter((i) => i.id !== id) }));
+          showToast('Producto eliminado');
+        };
+        const resetShoppingList = () => {
+          if (dayShoppingItems.length === 0) return;
+          const archiveEntry = {
+            id: uid('shophist'),
+            date: selectedShopDayISO || todayISO,
+            total: dayShoppingItems.length,
+            bought: dayShoppingItems.filter((i) => i.bought).length,
+            items: dayShoppingItems,
+          };
+          const dayIds = new Set(dayShoppingItems.map((i) => i.id));
+          setState((prev) => ({
+            ...prev,
+            shoppingHistory: [archiveEntry, ...prev.shoppingHistory],
+            shopping: prev.shopping.filter((i) => !dayIds.has(i.id)),
+          }));
+          setConfirmResetShop(false);
+          showToast('Lista del día archivada y reiniciada');
+        };
+
+        const handleTicketPhotoFile = (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            setTicketPhoto(String(reader.result || ''));
+          };
+          reader.readAsDataURL(file);
+        };
+
+        const handleAddTicket = (e) => {
+          e.preventDefault();
+          const parsedAmount = parseFloat(String(ticketAmount || '').replace(',', '.'));
+          if (Number.isNaN(parsedAmount) || parsedAmount <= 0) {
+            showToast('Introduce un importe válido');
+            return;
+          }
+          const cleanStore = ticketStore.trim() || 'Supermercado';
+          const cleanDate = ticketDate || todayISO;
+          const newTicket = {
+            id: uid('tkt'),
+            store: cleanStore,
+            amount: Number(parsedAmount.toFixed(2)),
+            date: cleanDate,
+            note: ticketNote.trim(),
+            photo: ticketPhoto || '',
+            createdAt: Date.now(),
+          };
+          setState((prev) => ({
+            ...prev,
+            purchaseTickets: [newTicket, ...(prev.purchaseTickets || [])],
+          }));
+          setSelectedExpenseWeek(getMondayISO(cleanDate));
+          setTicketStore('');
+          setTicketAmount('');
+          setTicketDate(todayISO);
+          setTicketNote('');
+          setTicketPhoto('');
+          setShowTicketForm(false);
+          showToast('Ticket guardado');
+        };
+
+        const deleteTicket = (id) => {
+          setState((prev) => ({
+            ...prev,
+            purchaseTickets: (prev.purchaseTickets || []).filter((t) => t.id !== id),
+          }));
+          showToast('Ticket eliminado');
+        };
+
+        const addWeightEntry = (wVal, dVal, nVal) => {
+          const num = parseFloat(String(wVal).replace(',', '.'));
+          if (Number.isNaN(num) || num <= 0) return;
+          const cleanDate = dVal || todayISO;
+          setState((prev) => ({
+            ...prev,
+            weightLogs: [...prev.weightLogs, { id: uid('wt'), weight: num, date: cleanDate, note: (nVal || '').trim(), createdAt: Date.now() }],
+          }));
+          setBodyWeekStart(getMondayISO(cleanDate));
+          const dayIdx = parseISODate(cleanDate).getDay();
+          if (dayIdx >= 1 && dayIdx <= 5) {
+            setSelectedBodyDayOffset(dayIdx - 1);
+          }
+          showToast('Peso registrado');
+        };
+        const handleWeightSubmit = (e) => {
+          e.preventDefault();
+          if (!weightInput) return;
+          addWeightEntry(weightInput, weightDate, weightNote);
+          setWeightInput('');
+          setWeightNote('');
+          setWeightFormOpen(false);
+        };
+        const deleteWeightEntry = (id) => {
+          setState((prev) => ({ ...prev, weightLogs: prev.weightLogs.filter((w) => w.id !== id) }));
+          showToast('Registro de peso eliminado');
+        };
+
+        const handleMeasurementSubmit = (e) => {
+          e.preventDefault();
+          const filled = {};
+          let hasAny = false;
+          BODY_FIELDS.forEach((f) => {
+            const raw = String(measureValues[f.key] ?? '').replace(',', '.').trim();
+            if (raw !== '') {
+              const parsed = parseFloat(raw);
+              if (!Number.isNaN(parsed)) {
+                filled[f.key] = parsed;
+                hasAny = true;
+              }
+            }
+          });
+          if (!hasAny) {
+            showToast('Introduce al menos una medida');
+            return;
+          }
+          const chosenDate = measureDate || getMondayISO(todayISO);
+          const mondayDate = getMondayISO(chosenDate);
+          setState((prev) => ({
+            ...prev,
+            measurementLogs: [...prev.measurementLogs, { id: uid('meas'), date: mondayDate, values: filled, createdAt: Date.now() }],
+          }));
+          setMeasureValues(Object.fromEntries(BODY_FIELDS.map((f) => [f.key, ''])));
+          setMeasureFormOpen(false);
+          showToast('Medidas del lunes guardadas');
+        };
+        const deleteMeasurementEntry = (id) => {
+          setState((prev) => ({ ...prev, measurementLogs: prev.measurementLogs.filter((m) => m.id !== id) }));
+          showToast('Registro de medidas eliminado');
+        };
+
+        const exportBackup = () => {
+          try {
+            const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `the-prime-backup-${todayISO}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('Copia JSON descargada');
+          } catch {
+            showToast('No se pudo descargar');
+          }
+        };
+
+        const importBackup = (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            try {
+              const parsed = JSON.parse(String(reader.result || '{}'));
+              const prevTheme = state.theme;
+              window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...parsed, theme: parsed.theme || prevTheme }));
+              setState(loadState());
+              showToast('Datos restaurados');
+            } catch {
+              showToast('Archivo JSON no válido');
+            }
+          };
+          reader.readAsText(file);
+          e.target.value = '';
+        };
+
+        const cardStyle = {
+          backgroundColor: palette.cardBg,
+          border: `1px solid ${palette.border}`,
+          borderRadius: 20,
+          padding: 16,
+          boxShadow: palette.shadow,
+        };
+        const inputStyle = {
+          width: '100%',
+          padding: '12px 14px',
+          borderRadius: 12,
+          border: `1px solid ${palette.border}`,
+          backgroundColor: palette.elevatedBg,
+          color: palette.textPrimary,
+          fontSize: 15,
+          outline: 'none',
+          boxSizing: 'border-box',
+        };
+        const primaryBtnStyle = {
+          backgroundColor: palette.accent,
+          color: isDark ? '#07131E' : '#FFFFFF',
+          border: 'none',
+          borderRadius: 13,
+          padding: '12px 16px',
+          fontSize: 14,
+          fontWeight: 700,
+          cursor: 'pointer',
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 8,
+        };
+        const secondaryBtnStyle = {
+          backgroundColor: palette.subtleBg,
+          color: palette.textPrimary,
+          border: `1px solid ${palette.border}`,
+          borderRadius: 13,
+          padding: '10px 14px',
+          fontSize: 13,
+          fontWeight: 600,
+          cursor: 'pointer',
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 6,
+        };
+
+        const activeHistoryExercise = useMemo(() => {
+          if (!historyExerciseId) return null;
+          for (const d of WORKOUT_DAYS) {
+            const found = state.workoutRoutine[d.key]?.exercises?.find((e) => e.id === historyExerciseId);
+            if (found) return { exercise: found, dayLabel: d.label };
+          }
+          return null;
+        }, [historyExerciseId, state.workoutRoutine]);
+
+        return (
+          <div style={{ minHeight: '100dvh', backgroundColor: palette.bg, color: palette.textPrimary, transition: 'background-color 220ms ease, color 220ms ease' }}>
+            {toast && (
+              <div
+                style={{
+                  position: 'fixed',
+                  top: 'calc(env(safe-area-inset-top, 12px) + 12px)',
+                  left: '50%',
+                  transform: 'translateX(-50%)',
+                  zIndex: 90,
+                  backgroundColor: palette.accent,
+                  color: isDark ? '#07131E' : '#FFFFFF',
+                  padding: '9px 16px',
+                  borderRadius: 999,
+                  fontSize: 13,
+                  fontWeight: 700,
+                  boxShadow: '0 8px 24px rgba(0,0,0,0.28)',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {toast}
+              </div>
+            )}
+
+            <div
+              style={{
+                maxWidth: 460,
+                margin: '0 auto',
+                minHeight: '100dvh',
+                paddingTop: 'calc(env(safe-area-inset-top, 12px) + 14px)',
+                paddingBottom: 'calc(env(safe-area-inset-bottom, 16px) + 112px)',
+                paddingLeft: 16,
+                paddingRight: 16,
+              }}
+            >
+              <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+                <div>
+                  <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.09em', textTransform: 'uppercase', color: palette.accent }}>
+                    The Prime
+                  </div>
+                  <h1 style={{ margin: '2px 0 0', fontSize: 22, fontWeight: 700, letterSpacing: '-0.025em' }}>
+                    {tab === 'shop' && 'Lista de la compra'}
+                    {tab === 'agenda' && 'Agenda'}
+                    {tab === 'home' && 'Inicio'}
+                    {tab === 'workout' && 'Entrenamiento'}
+                    {tab === 'body' && 'Seguimiento'}
+                  </h1>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <button
+                    type="button"
+                    onClick={exportBackup}
+                    title="Exportar JSON"
+                    style={{
+                      width: 36,
+                      height: 36,
+                      borderRadius: 12,
+                      border: `1px solid ${palette.border}`,
+                      backgroundColor: palette.cardBg,
+                      color: palette.textSecondary,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <Icon name="download" size={17} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    title="Importar JSON"
+                    style={{
+                      width: 36,
+                      height: 36,
+                      borderRadius: 12,
+                      border: `1px solid ${palette.border}`,
+                      backgroundColor: palette.cardBg,
+                      color: palette.textSecondary,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <Icon name="upload" size={17} />
+                  </button>
+                  <input ref={fileInputRef} type="file" accept="application/json" onChange={importBackup} style={{ display: 'none' }} />
+                  <button
+                    type="button"
+                    onClick={() => setState((prev) => ({ ...prev, theme: prev.theme === 'dark' ? 'light' : 'dark' }))}
+                    title="Cambiar tema"
+                    style={{
+                      width: 36,
+                      height: 36,
+                      borderRadius: 12,
+                      border: `1px solid ${palette.border}`,
+                      backgroundColor: palette.cardBg,
+                      color: palette.accent,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <Icon name={isDark ? 'sun' : 'moon'} size={17} />
+                  </button>
+                </div>
+              </header>
+
+              {tab === 'home' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                  <div style={cardStyle}>
+                    <div style={{ fontSize: 13, color: palette.textSecondary, fontWeight: 500 }}>{formatReadableDate(todayISO)}</div>
+                    <div style={{ fontSize: 21, fontWeight: 700, marginTop: 3, letterSpacing: '-0.02em' }}>{greeting}</div>
+                  </div>
+                  <div style={cardStyle}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14 }}>
+                      <div style={{ flex: 1 }}>
+                        <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.07em', color: palette.textMuted }}>TU DÍA</div>
+                        <div style={{ fontSize: 28, fontWeight: 700, marginTop: 2, letterSpacing: '-0.03em' }}>
+                          {todayPercent} % <span style={{ fontSize: 14, fontWeight: 500, color: palette.textSecondary }}>completado</span>
+                        </div>
+                        <div style={{ fontSize: 13, color: palette.textSecondary, marginTop: 4 }}>
+                          {todayCompletedCount} completadas · {Math.max(0, todayTasks.length - todayCompletedCount)} pendientes de hoy
+                        </div>
+                      </div>
+                      <CircularProgress percent={todayPercent} color={palette.accent} trackColor={palette.subtleBg} textColor={palette.textPrimary} />
+                    </div>
+                    <div style={{ marginTop: 14 }}>
+                      <ProgressBar value={todayPercent} color={palette.accent} trackColor={palette.subtleBg} height={8} />
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
+                    <button
+                      type="button"
+                      onClick={() => openNewTaskModal(todayISO)}
+                      style={{ ...cardStyle, padding: '13px 10px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, cursor: 'pointer' }}
+                    >
+                      <div style={{ width: 34, height: 34, borderRadius: 11, backgroundColor: palette.accentSoft, color: palette.accent, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                        <Icon name="plus" size={18} />
+                      </div>
+                      <span style={{ fontSize: 12, fontWeight: 600 }}>Nueva tarea</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setQuickMode('shop'); setQuickAddOpen(true); }}
+                      style={{ ...cardStyle, padding: '13px 10px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, cursor: 'pointer' }}
+                    >
+                      <div style={{ width: 34, height: 34, borderRadius: 11, backgroundColor: palette.infoSoft, color: palette.info, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                        <Icon name="cart" size={17} />
+                      </div>
+                      <span style={{ fontSize: 12, fontWeight: 600 }}>Añadir compra</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setQuickMode('weight'); setQuickAddOpen(true); }}
+                      style={{ ...cardStyle, padding: '13px 10px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, cursor: 'pointer' }}
+                    >
+                      <div style={{ width: 34, height: 34, borderRadius: 11, backgroundColor: palette.subtleBg, color: palette.accent, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                        <Icon name="chart" size={17} />
+                      </div>
+                      <span style={{ fontSize: 12, fontWeight: 600 }}>Nuevo registro</span>
+                    </button>
+                  </div>
+
+                  <div style={cardStyle}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+                      <h2 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>Tareas de hoy</h2>
+                      <button
+                        type="button"
+                        onClick={() => { setSelectedDayISO(todayISO); setWeekStart(getMondayISO(todayISO)); setTab('agenda'); }}
+                        style={{ background: 'none', border: 'none', color: palette.accent, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
+                      >
+                        Ver agenda
+                      </button>
+                    </div>
+                    {todayTasks.length === 0 ? (
+                      <div style={{ fontSize: 13, color: palette.textSecondary, padding: '8px 0' }}>No hay tareas programadas para hoy.</div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        {todayTasks.map((t) => (
+                          <div
+                            key={t.id}
+                            onClick={() => toggleTask(t.id)}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 10,
+                              padding: '10px 12px',
+                              borderRadius: 13,
+                              backgroundColor: palette.subtleBg,
+                              cursor: 'pointer',
+                              opacity: t.completed ? 0.62 : 1,
+                            }}
+                          >
+                            <div
+                              style={{
+                                width: 20,
+                                height: 20,
+                                borderRadius: 6,
+                                border: `1.8px solid ${t.completed ? palette.accent : palette.textMuted}`,
+                                backgroundColor: t.completed ? palette.accent : 'transparent',
+                                color: isDark ? '#07131E' : '#FFFFFF',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                flexShrink: 0,
+                              }}
+                            >
+                              {t.completed && <Icon name="check" size={13} strokeWidth={2.6} />}
+                            </div>
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <div style={{ fontSize: 14, fontWeight: 500, textDecoration: t.completed ? 'line-through' : 'none', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                {t.title}
+                              </div>
+                              {t.time && <div style={{ fontSize: 11, color: palette.textMuted, marginTop: 1 }}>{t.time}</div>}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                    <div onClick={() => setTab('shop')} style={{ ...cardStyle, cursor: 'pointer' }}>
+                      <div style={{ fontSize: 11, fontWeight: 700, color: palette.textMuted, letterSpacing: '0.06em' }}>COMPRA</div>
+                      <div style={{ fontSize: 18, fontWeight: 700, marginTop: 6 }}>
+                        {pendingShop.length} <span style={{ fontSize: 13, fontWeight: 500, color: palette.textSecondary }}>pendientes</span>
+                      </div>
+                      <div style={{ fontSize: 12, color: palette.textSecondary, marginTop: 2 }}>
+                        {boughtShop.length} de {dayShoppingItems.length} marcados
+                      </div>
+                    </div>
+                    <div onClick={() => setTab('body')} style={{ ...cardStyle, cursor: 'pointer' }}>
+                      <div style={{ fontSize: 11, fontWeight: 700, color: palette.textMuted, letterSpacing: '0.06em' }}>ÚLTIMO PESO</div>
+                      {latestWeight ? (
+                        <>
+                          <div style={{ fontSize: 20, fontWeight: 700, marginTop: 6 }}>
+                            {latestWeight.weight} <span style={{ fontSize: 13, fontWeight: 500 }}>kg</span>
+                          </div>
+                          <div style={{ fontSize: 12, color: palette.textSecondary, marginTop: 2 }}>{formatShortDate(latestWeight.date)}</div>
+                        </>
+                      ) : (
+                        <div style={{ fontSize: 13, color: palette.textSecondary, marginTop: 8 }}>Sin registros aún</div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {tab === 'agenda' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  <div style={{ ...cardStyle, padding: 12 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const prevMon = addDaysISO(weekStart, -7);
+                          setWeekStart(prevMon);
+                          setSelectedDayISO(prevMon);
+                          setOnlyTodayTasks(false);
+                        }}
+                        style={{ ...secondaryBtnStyle, padding: '5px 8px' }}
+                      >
+                        <Icon name="chevronLeft" size={14} />
+                      </button>
+                      <span style={{ fontSize: 11.5, fontWeight: 700, color: palette.textSecondary }}>
+                        {formatShortDate(weekStart)} – {formatShortDate(weekEndISO)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextMon = addDaysISO(weekStart, 7);
+                          setWeekStart(nextMon);
+                          setSelectedDayISO(nextMon);
+                          setOnlyTodayTasks(false);
+                        }}
+                        style={{ ...secondaryBtnStyle, padding: '5px 8px' }}
+                      >
+                        <Icon name="chevronRight" size={14} />
+                      </button>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 4 }}>
+                      {agendaDaySummaries.map((d) => {
+                        const isSelected = d.iso === selectedDayISO && !onlyTodayTasks;
+                        const isToday = d.iso === todayISO;
+                        return (
+                          <button
+                            key={d.iso}
+                            type="button"
+                            onClick={() => {
+                              setOnlyTodayTasks(false);
+                              setSelectedDayISO(d.iso);
+                            }}
+                            style={{
+                              padding: '6px 2px',
+                              borderRadius: 11,
+                              border: isToday ? `1.5px solid ${palette.accent}` : `1px solid ${palette.border}`,
+                              backgroundColor: isSelected ? palette.accent : palette.elevatedBg,
+                              color: isSelected ? (isDark ? '#07131E' : '#FFFFFF') : palette.textPrimary,
+                              display: 'flex',
+                              flexDirection: 'column',
+                              alignItems: 'center',
+                              gap: 4,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <span style={{ fontSize: 10, fontWeight: 700, opacity: 0.88 }}>{d.short}</span>
+                            <span
+                              style={{
+                                minWidth: 28,
+                                padding: '2px 4px',
+                                borderRadius: 6,
+                                fontSize: 10,
+                                fontWeight: 800,
+                                backgroundColor: isSelected
+                                  ? isDark
+                                    ? 'rgba(7, 19, 30, 0.22)'
+                                    : 'rgba(255, 255, 255, 0.24)'
+                                  : palette.subtleBg,
+                                color: isSelected ? (isDark ? '#07131E' : '#FFFFFF') : palette.accent,
+                              }}
+                            >
+                              {d.pct}%
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div style={{ ...cardStyle, padding: 16 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 12 }}>
+                      <div>
+                        <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.07em', color: palette.accent }}>
+                          {onlyTodayTasks ? 'HOY' : formatReadableDate(selectedDayISO).toUpperCase()}
+                        </div>
+                        <h2 style={{ margin: '2px 0 0', fontSize: 16, fontWeight: 700 }}>
+                          {visibleAgendaTasks.filter((t) => t.completed).length} de {visibleAgendaTasks.length} completadas
+                        </h2>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = !onlyTodayTasks;
+                            setOnlyTodayTasks(next);
+                            if (next) {
+                              setWeekStart(getMondayISO(todayISO));
+                              setSelectedDayISO(todayISO);
+                            }
+                          }}
+                          style={{
+                            ...secondaryBtnStyle,
+                            padding: '7px 10px',
+                            fontSize: 11.5,
+                            borderColor: onlyTodayTasks ? palette.accent : palette.border,
+                            color: onlyTodayTasks ? palette.accent : palette.textSecondary,
+                          }}
+                        >
+                          Hoy
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openNewTaskModal(onlyTodayTasks ? todayISO : selectedDayISO)}
+                          style={{ ...primaryBtnStyle, padding: '7px 11px', fontSize: 12 }}
+                        >
+                          <Icon name="plus" size={14} />Añadir
+                        </button>
+                      </div>
+                    </div>
+
+                    {visibleAgendaTasks.length === 0 ? (
+                      <div style={{ fontSize: 13, color: palette.textSecondary, padding: '22px 8px', textAlign: 'center' }}>
+                        Sin tareas para este día.
+                      </div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        {visibleAgendaTasks.map((task) => (
+                          <div
+                            key={task.id}
+                            style={{
+                              padding: '11px 12px',
+                              borderRadius: 14,
+                              backgroundColor: palette.elevatedBg,
+                              border: `1px solid ${palette.border}`,
+                              opacity: task.completed ? 0.62 : 1,
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+                              <button
+                                type="button"
+                                onClick={() => toggleTask(task.id)}
+                                style={{
+                                  width: 22,
+                                  height: 22,
+                                  marginTop: 1,
+                                  borderRadius: 7,
+                                  border: `2px solid ${task.completed ? palette.accent : palette.textMuted}`,
+                                  backgroundColor: task.completed ? palette.accent : 'transparent',
+                                  color: isDark ? '#07131E' : '#FFFFFF',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  flexShrink: 0,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                {task.completed && <Icon name="check" size={14} strokeWidth={2.6} />}
+                              </button>
+                              <div style={{ flex: 1, minWidth: 0 }}>
+                                <div style={{ fontSize: 14.5, fontWeight: 600, textDecoration: task.completed ? 'line-through' : 'none', wordBreak: 'break-word' }}>
+                                  {task.title}
+                                </div>
+                                {task.description && <div style={{ fontSize: 12.5, color: palette.textSecondary, marginTop: 3 }}>{task.description}</div>}
+                                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 7 }}>
+                                  {task.time && (
+                                    <span style={{ fontSize: 11, fontWeight: 600, padding: '2px 8px', borderRadius: 999, backgroundColor: palette.subtleBg, color: palette.textSecondary }}>
+                                      {task.time}
+                                    </span>
+                                  )}
+                                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, color: palette.textMuted }}>
+                                    Mover:
+                                    <input
+                                      type="date"
+                                      value={task.date}
+                                      onChange={(e) => e.target.value && moveTaskDay(task.id, e.target.value)}
+                                      style={{ border: `1px solid ${palette.border}`, borderRadius: 8, backgroundColor: palette.cardBg, color: palette.textPrimary, fontSize: 11, padding: '2px 6px' }}
+                                    />
+                                  </label>
+                                </div>
+                              </div>
+                              <div style={{ display: 'flex', gap: 2 }}>
+                                <button type="button" onClick={() => openEditTaskModal(task)} style={{ width: 30, height: 30, borderRadius: 9, border: 'none', background: 'transparent', color: palette.textSecondary, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
+                                  <Icon name="edit" size={15} />
+                                </button>
+                                <button type="button" onClick={() => deleteTask(task.id)} style={{ width: 30, height: 30, borderRadius: 9, border: 'none', background: 'transparent', color: palette.danger, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
+                                  <Icon name="trash" size={15} />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {tab === 'workout' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 6 }}>
+                    {WORKOUT_DAYS.map((d) => {
+                      const active = d.key === selectedWorkoutDay;
+                      const dayObj = state.workoutRoutine[d.key];
+                      return (
+                        <button
+                          key={d.key}
+                          type="button"
+                          onClick={() => { setSelectedWorkoutDay(d.key); setEditingMuscle(false); }}
+                          style={{
+                            padding: '10px 4px',
+                            borderRadius: 14,
+                            border: `1px solid ${active ? palette.accent : palette.border}`,
+                            backgroundColor: active ? palette.accent : palette.cardBg,
+                            color: active ? (isDark ? '#07131E' : '#FFFFFF') : palette.textPrimary,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            gap: 3,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <span style={{ fontSize: 12, fontWeight: 700 }}>{d.label.slice(0, 3)}</span>
+                          <span style={{ fontSize: 10, opacity: active ? 0.92 : 0.65 }}>
+                            {(dayObj?.exercises || []).filter((e) => e.completed).length}/{(dayObj?.exercises || []).length}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div style={cardStyle}>
+                    <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 }}>
+                      <div style={{ flex: 1 }}>
+                        <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.07em', color: palette.textMuted }}>
+                          {WORKOUT_DAYS.find((d) => d.key === selectedWorkoutDay)?.label.toUpperCase()}
+                        </div>
+                        {editingMuscle ? (
+                          <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+                            <input type="text" value={muscleDraft} onChange={(e) => setMuscleDraft(e.target.value)} style={{ ...inputStyle, padding: '8px 10px', fontSize: 14 }} />
+                            <button type="button" onClick={saveMuscleGroup} style={{ ...primaryBtnStyle, padding: '8px 12px' }}>Guardar</button>
+                          </div>
+                        ) : (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 3 }}>
+                            <h2 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>{currentWorkoutDay.muscle}</h2>
+                            <button type="button" onClick={() => { setMuscleDraft(currentWorkoutDay.muscle); setEditingMuscle(true); }} style={{ background: 'none', border: 'none', color: palette.textSecondary, cursor: 'pointer', padding: 4 }}>
+                              <Icon name="edit" size={14} />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                      <div style={{ textAlign: 'right' }}>
+                        <div style={{ fontSize: 16, fontWeight: 700, color: palette.accent }}>{workoutPercent}%</div>
+                        <div style={{ fontSize: 12, color: palette.textSecondary }}>{workoutDoneEx} / {workoutTotalEx} ejercicios</div>
+                      </div>
+                    </div>
+                    <div style={{ marginTop: 10 }}>
+                      <ProgressBar value={workoutPercent} color={palette.accent} trackColor={palette.subtleBg} height={8} />
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 12, paddingTop: 12, borderTop: `1px solid ${palette.border}` }}>
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: palette.textSecondary }}>
+                        Fecha sesión:
+                        <input
+                          type="date"
+                          value={workoutDate}
+                          onChange={(e) => setWorkoutDate(e.target.value)}
+                          style={{ border: `1px solid ${palette.border}`, borderRadius: 8, padding: '4px 8px', backgroundColor: palette.elevatedBg, color: palette.textPrimary, fontSize: 12 }}
+                        />
+                      </label>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button type="button" onClick={() => setAllExercisesCollapsed(true)} style={{ ...secondaryBtnStyle, padding: '6px 10px', fontSize: 11 }}>Plegar todo</button>
+                        <button type="button" onClick={() => setAllExercisesCollapsed(false)} style={{ ...secondaryBtnStyle, padding: '6px 10px', fontSize: 11 }}>Abrir todo</button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {currentWorkoutDay.exercises.map((ex, exIndex) => {
+                      const isCollapsed = Boolean(collapsedExercises[ex.id]);
+                      const exLogs = state.workoutLogs[ex.id] || [];
+                      const lastLog = exLogs[0] || null;
+                      const sets = normalizeSets(ex.sets, ex.seriesCount);
+
+                      return (
+                        <div
+                          key={ex.id}
+                          style={{
+                            ...cardStyle,
+                            borderColor: ex.completed ? palette.accent : palette.border,
+                            backgroundColor: ex.completed ? palette.accentSoft : palette.cardBg,
+                          }}
+                        >
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                            <button type="button" onClick={() => toggleExerciseCollapse(ex.id)} style={{ flex: 1, background: 'none', border: 'none', padding: 0, textAlign: 'left', color: palette.textPrimary, cursor: 'pointer' }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                <span style={{ fontSize: 11, fontWeight: 700, color: palette.textMuted }}>#{exIndex + 1}</span>
+                                <span style={{ fontSize: 15, fontWeight: 700, textDecoration: ex.completed ? 'line-through' : 'none' }}>{ex.name}</span>
+                              </div>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4, flexWrap: 'wrap' }}>
+                                <span style={{ fontSize: 11, fontWeight: 600, padding: '2px 8px', borderRadius: 999, backgroundColor: palette.subtleBg, color: palette.textSecondary }}>
+                                  {ex.seriesCount} {ex.seriesCount === 1 ? 'serie' : 'series'}
+                                </span>
+                                {ex.kind === 'superset' && (
+                                  <span style={{ fontSize: 11, fontWeight: 600, padding: '2px 8px', borderRadius: 999, backgroundColor: palette.infoSoft, color: palette.info }}>
+                                    Superserie
+                                  </span>
+                                )}
+                                {lastLog && (
+                                  <span style={{ fontSize: 11, color: palette.textMuted }}>
+                                    Última ({formatShortDate(lastLog.date)}): {lastLog.sets.map((s, i) => (s.kg || s.reps ? `S${i + 1} ${s.kg || '—'}kg×${s.reps || '—'}` : null)).filter(Boolean).join(' · ') || 'sin datos'}
+                                  </span>
+                                )}
+                              </div>
+                            </button>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                              <button type="button" onClick={() => setHistoryExerciseId(ex.id)} style={{ width: 32, height: 32, borderRadius: 10, border: `1px solid ${palette.border}`, backgroundColor: palette.elevatedBg, color: palette.textSecondary, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
+                                <Icon name="history" size={15} />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => toggleExerciseCompleted(ex.id)}
+                                style={{
+                                  width: 32,
+                                  height: 32,
+                                  borderRadius: 10,
+                                  border: `1.5px solid ${ex.completed ? palette.accent : palette.border}`,
+                                  backgroundColor: ex.completed ? palette.accent : palette.elevatedBg,
+                                  color: ex.completed ? (isDark ? '#07131E' : '#FFFFFF') : palette.textSecondary,
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                <Icon name="check" size={15} strokeWidth={2.5} />
+                              </button>
+                              <button type="button" onClick={() => toggleExerciseCollapse(ex.id)} style={{ width: 28, height: 32, borderRadius: 8, border: 'none', background: 'transparent', color: palette.textSecondary, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>
+                                <Icon name={isCollapsed ? 'chevronDown' : 'chevronUp'} size={17} />
+                              </button>
+                            </div>
+                          </div>
+
+                          {!isCollapsed && (
+                            <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                              {sets.map((s, sIdx) => {
+                                const prevSet = lastLog?.sets?.[sIdx];
+                                return (
+                                  <div key={sIdx} style={{ padding: '10px 12px', borderRadius: 14, backgroundColor: palette.elevatedBg, border: `1px solid ${palette.border}` }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 7 }}>
+                                      <span style={{ fontSize: 12, fontWeight: 700, color: palette.textSecondary }}>SERIE {sIdx + 1}</span>
+                                      {prevSet && (prevSet.kg || prevSet.reps) && (
+                                        <span style={{ fontSize: 11, color: palette.textMuted }}>
+                                          Anterior: {prevSet.kg ? `${prevSet.kg} kg` : '—'} · {prevSet.reps ? `${prevSet.reps} reps` : '—'}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                                      <div>
+                                        <label style={{ display: 'block', fontSize: 11, color: palette.textMuted, marginBottom: 4 }}>Peso (kg)</label>
+                                        <input type="number" inputMode="decimal" step="any" placeholder="kg" value={s.kg} onChange={(e) => updateSetField(ex.id, sIdx, 'kg', e.target.value)} style={{ ...inputStyle, padding: '10px 12px', fontSize: 15 }} />
+                                      </div>
+                                      <div>
+                                        <label style={{ display: 'block', fontSize: 11, color: palette.textMuted, marginBottom: 4 }}>Repeticiones</label>
+                                        <input type="number" inputMode="numeric" step="1" placeholder="reps" value={s.reps} onChange={(e) => updateSetField(ex.id, sIdx, 'reps', e.target.value)} style={{ ...inputStyle, padding: '10px 12px', fontSize: 15 }} />
+                                      </div>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 2 }}>
+                                <button type="button" onClick={() => deleteExercise(ex.id)} style={{ background: 'none', border: 'none', color: palette.danger, fontSize: 12, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer', padding: '4px 6px' }}>
+                                  <Icon name="trash" size={13} />Eliminar ejercicio
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div style={cardStyle}>
+                    {!showAddExerciseForm ? (
+                      <button type="button" onClick={() => setShowAddExerciseForm(true)} style={{ ...secondaryBtnStyle, width: '100%' }}>
+                        <Icon name="plus" size={16} />Añadir ejercicio a este día
+                      </button>
+                    ) : (
+                      <form onSubmit={addCustomExercise} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                        <div style={{ fontSize: 14, fontWeight: 700 }}>Nuevo ejercicio</div>
+                        <input type="text" placeholder="Nombre del ejercicio" value={newExName} onChange={(e) => setNewExName(e.target.value)} style={inputStyle} />
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                          <div>
+                            <label style={{ display: 'block', fontSize: 11, color: palette.textMuted, marginBottom: 4 }}>Número de series</label>
+                            <select value={newExSeries} onChange={(e) => setNewExSeries(Number(e.target.value))} style={inputStyle}>
+                              {[1, 2, 3, 4, 5, 6].map((n) => (
+                                <option key={n} value={n}>{n} {n === 1 ? 'serie' : 'series'}</option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontSize: 11, color: palette.textMuted, marginBottom: 4 }}>Tipo</label>
+                            <select value={newExKind} onChange={(e) => setNewExKind(e.target.value)} style={inputStyle}>
+                              <option value="normal">Normal</option>
+                              <option value="superset">Superserie</option>
+                            </select>
+                          </div>
+                        </div>
+                        <div style={{ display: 'flex', gap: 8 }}>
+                          <button type="submit" style={{ ...primaryBtnStyle, flex: 1 }}>Guardar ejercicio</button>
+                          <button type="button" onClick={() => setShowAddExerciseForm(false)} style={secondaryBtnStyle}>Cancelar</button>
+                        </div>
+                      </form>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={finishAndSaveWorkoutSession}
+                    disabled={isSavingSession || isCurrentSessionAlreadySaved}
+                    style={{
+                      ...primaryBtnStyle,
+                      width: '100%',
+                      padding: '14px 18px',
+                      fontSize: 15,
+                      opacity: isSavingSession || isCurrentSessionAlreadySaved ? 0.72 : 1,
+                      backgroundColor: isCurrentSessionAlreadySaved ? palette.subtleBg : palette.accent,
+                      color: isCurrentSessionAlreadySaved ? palette.accent : (isDark ? '#07131E' : '#FFFFFF'),
+                      border: isCurrentSessionAlreadySaved ? `1px solid ${palette.accent}` : 'none',
+                      cursor: isSavingSession || isCurrentSessionAlreadySaved ? 'default' : 'pointer',
+                    }}
+                  >
+                    <Icon name="check" size={18} />
+                    {isCurrentSessionAlreadySaved ? 'Sesión guardada' : isSavingSession ? 'Guardando...' : 'Finalizar entrenamiento'}
+                  </button>
+
+                  {state.workoutSessions.length > 0 && (
+                    <div style={cardStyle}>
+                      <button type="button" onClick={() => setShowWorkoutSessions((v) => !v)} style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'none', border: 'none', color: palette.textPrimary, padding: 0, cursor: 'pointer', fontSize: 14, fontWeight: 700 }}>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}><Icon name="history" size={16} />Sesiones guardadas ({state.workoutSessions.length})</span>
+                        <Icon name={showWorkoutSessions ? 'chevronUp' : 'chevronDown'} size={17} />
+                      </button>
+                      {showWorkoutSessions && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 12 }}>
+                          {state.workoutSessions.map((sess) => {
+                            const isConfirmingDelete = confirmDeleteSessionId === sess.id;
+                            return (
+                              <div key={sess.id} style={{ padding: '10px 12px', borderRadius: 12, border: `1px solid ${isConfirmingDelete ? palette.danger : palette.border}`, backgroundColor: palette.elevatedBg, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                                  <div style={{ flex: 1, minWidth: 0 }}>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, fontWeight: 700 }}>
+                                      <span>{sess.dayLabel} · {formatShortDate(sess.date)}</span>
+                                      <span style={{ color: palette.accent }}>{sess.completedCount}/{sess.totalCount}</span>
+                                    </div>
+                                    <div style={{ fontSize: 12, color: palette.textSecondary, marginTop: 2 }}>{sess.muscle}</div>
+                                  </div>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                    <button type="button" onClick={() => openEditSavedSession(sess)} style={{ ...secondaryBtnStyle, padding: '7px 10px', fontSize: 12 }}>
+                                      <Icon name="edit" size={13} />Editar
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteSessionId(isConfirmingDelete ? null : sess.id)}
+                                      title="Eliminar sesión"
+                                      style={{
+                                        width: 32,
+                                        height: 32,
+                                        borderRadius: 10,
+                                        border: `1px solid ${palette.border}`,
+                                        backgroundColor: palette.cardBg,
+                                        color: palette.danger,
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        cursor: 'pointer',
+                                      }}
+                                    >
+                                      <Icon name="trash" size={14} />
+                                    </button>
+                                  </div>
+                                </div>
+
+                                {isConfirmingDelete && (
+                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingTop: 8, borderTop: `1px solid ${palette.border}` }}>
+                                    <span style={{ fontSize: 12, fontWeight: 600, color: palette.danger }}>¿Eliminar esta sesión?</span>
+                                    <div style={{ display: 'flex', gap: 6 }}>
+                                      <button
+                                        type="button"
+                                        onClick={() => deleteSavedSession(sess.id)}
+                                        style={{ ...primaryBtnStyle, backgroundColor: palette.danger, color: '#FFFFFF', padding: '6px 10px', fontSize: 11.5 }}
+                                      >
+                                        Sí, borrar
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmDeleteSessionId(null)}
+                                        style={{ ...secondaryBtnStyle, padding: '6px 10px', fontSize: 11.5 }}
+                                      >
+                                        Cancelar
+                                      </button>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {tab === 'shop' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                  <div style={{ ...cardStyle, padding: 12 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const prevMon = addDaysISO(shopWeekStart, -7);
+                          setShopWeekStart(prevMon);
+                          setSelectedShopDayISO(prevMon);
+                        }}
+                        style={{ ...secondaryBtnStyle, padding: '5px 8px' }}
+                      >
+                        <Icon name="chevronLeft" size={14} />
+                      </button>
+                      <span style={{ fontSize: 11.5, fontWeight: 700, color: palette.textSecondary }}>
+                        {formatShortDate(shopWeekStart)} – {formatShortDate(addDaysISO(shopWeekStart, 6))}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextMon = addDaysISO(shopWeekStart, 7);
+                          setShopWeekStart(nextMon);
+                          setSelectedShopDayISO(nextMon);
+                        }}
+                        style={{ ...secondaryBtnStyle, padding: '5px 8px' }}
+                      >
+                        <Icon name="chevronRight" size={14} />
+                      </button>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 4 }}>
+                      {shopWeekDays.map((iso, idx) => {
+                        const isSelected = iso === selectedShopDayISO;
+                        const countForDay = state.shopping.filter((i) => (i.dayDate || todayISO) === iso).length;
+                        return (
+                          <button
+                            key={iso}
+                            type="button"
+                            onClick={() => setSelectedShopDayISO(iso)}
+                            style={{
+                              padding: '7px 2px',
+                              borderRadius: 11,
+                              border: `1px solid ${isSelected ? palette.accent : palette.border}`,
+                              backgroundColor: isSelected ? palette.accent : palette.elevatedBg,
+                              color: isSelected ? (isDark ? '#07131E' : '#FFFFFF') : palette.textPrimary,
+                              display: 'flex',
+                              flexDirection: 'column',
+                              alignItems: 'center',
+                              gap: 2,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <span style={{ fontSize: 10.5, fontWeight: 700 }}>{SHORT_DAYS[idx]}</span>
+                            <span style={{ fontSize: 10, fontWeight: 600, opacity: isSelected ? 0.95 : 0.72 }}>
+                              {parseISODate(iso).getDate()}
+                            </span>
+                            <span
+                              style={{
+                                width: 5,
+                                height: 5,
+                                borderRadius: 999,
+                                backgroundColor: countForDay > 0 ? (isSelected ? (isDark ? '#07131E' : '#FFFFFF') : palette.accent) : 'transparent',
+                              }}
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div style={cardStyle}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                      <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.07em', color: palette.accent }}>
+                        {formatReadableDate(selectedShopDayISO).toUpperCase()}
+                      </span>
+                      <span style={{ fontSize: 13, fontWeight: 700, color: palette.accent }}>{shopPercent} %</span>
+                    </div>
+                    <div style={{ fontSize: 16, fontWeight: 700, marginTop: 4 }}>{boughtShop.length} de {dayShoppingItems.length} productos marcados</div>
+                    <div style={{ marginTop: 10 }}>
+                      <ProgressBar value={shopPercent} color={palette.accent} trackColor={palette.subtleBg} height={8} />
+                    </div>
+                  </div>
+
+                  <form onSubmit={handleShopSubmit} style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <input type="text" placeholder="Añadir producto a este día..." value={shopName} onChange={(e) => setShopName(e.target.value)} style={inputStyle} />
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                      <input type="text" placeholder="Cantidad (opcional)" value={shopQty} onChange={(e) => setShopQty(e.target.value)} style={{ ...inputStyle, padding: '10px 12px', fontSize: 14 }} />
+                      <input type="text" placeholder="Categoría (opcional)" value={shopCat} onChange={(e) => setShopCat(e.target.value)} style={{ ...inputStyle, padding: '10px 12px', fontSize: 14 }} />
+                    </div>
+                    <button type="submit" style={{ ...primaryBtnStyle, width: '100%' }}>
+                      <Icon name="plus" size={16} />Añadir a la lista
+                    </button>
+                  </form>
+
+                  <div style={cardStyle}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+                      <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Lista ({dayShoppingItems.length})</h2>
+                      <span style={{ fontSize: 12, color: palette.textSecondary }}>{pendingShop.length} pendientes</span>
+                    </div>
+                    {dayShoppingItems.length === 0 ? (
+                      <div style={{ fontSize: 13, color: palette.textSecondary, padding: '10px 0' }}>No hay productos para este día.</div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        {dayShoppingItems.map((item) => (
+                          <div
+                            key={item.id}
+                            style={{
+                              padding: '10px 12px',
+                              borderRadius: 14,
+                              backgroundColor: palette.elevatedBg,
+                              border: `1px solid ${palette.border}`,
+                              opacity: item.bought ? 0.62 : 1,
+                            }}
+                          >
+                            {editingShopId === item.id ? (
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                                <input type="text" value={editShopName} onChange={(e) => setEditShopName(e.target.value)} style={{ ...inputStyle, padding: '8px 10px', fontSize: 14 }} />
+                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                                  <input type="text" placeholder="Cantidad" value={editShopQty} onChange={(e) => setEditShopQty(e.target.value)} style={{ ...inputStyle, padding: '8px 10px', fontSize: 13 }} />
+                                  <input type="text" placeholder="Categoría" value={editShopCat} onChange={(e) => setEditShopCat(e.target.value)} style={{ ...inputStyle, padding: '8px 10px', fontSize: 13 }} />
+                                </div>
+                                <div style={{ display: 'flex', gap: 6 }}>
+                                  <button type="button" onClick={() => saveEditShop(item.id)} style={{ ...primaryBtnStyle, padding: '7px 12px', fontSize: 12 }}>Guardar</button>
+                                  <button type="button" onClick={() => setEditingShopId(null)} style={{ ...secondaryBtnStyle, padding: '7px 12px', fontSize: 12 }}>Cancelar</button>
+                                </div>
+                              </div>
+                            ) : (
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleShopBought(item.id)}
+                                  style={{
+                                    width: 22,
+                                    height: 22,
+                                    borderRadius: 7,
+                                    border: `2px solid ${item.bought ? palette.accent : palette.textMuted}`,
+                                    backgroundColor: item.bought ? palette.accent : 'transparent',
+                                    color: isDark ? '#07131E' : '#FFFFFF',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    cursor: 'pointer',
+                                    flexShrink: 0,
+                                  }}
+                                >
+                                  {item.bought && <Icon name="check" size={14} strokeWidth={2.5} />}
+                                </button>
+                                <div onClick={() => toggleShopBought(item.id)} style={{ flex: 1, minWidth: 0, cursor: 'pointer' }}>
+                                  <div style={{ fontSize: 14, fontWeight: 600, textDecoration: item.bought ? 'line-through' : 'none' }}>{item.name}</div>
+                                  {(item.qty || item.category) && (
+                                    <div style={{ fontSize: 12, color: palette.textMuted, marginTop: 2, textDecoration: item.bought ? 'line-through' : 'none' }}>
+                                      {[item.qty, item.category].filter(Boolean).join(' · ')}
+                                    </div>
+                                  )}
+                                </div>
+                                <button type="button" onClick={() => startEditShop(item)} style={{ background: 'none', border: 'none', color: palette.textSecondary, cursor: 'pointer', padding: 4 }}>
+                                  <Icon name="edit" size={15} />
+                                </button>
+                                <button type="button" onClick={() => deleteShopItem(item.id)} style={{ background: 'none', border: 'none', color: palette.danger, cursor: 'pointer', padding: 4 }}>
+                                  <Icon name="trash" size={15} />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {dayShoppingItems.length > 0 && (
+                      <div style={{ marginTop: 12, paddingTop: 12, borderTop: `1px solid ${palette.border}` }}>
+                        {!confirmResetShop ? (
+                          <button type="button" onClick={() => setConfirmResetShop(true)} style={{ ...secondaryBtnStyle, width: '100%', color: palette.danger, padding: '8px 12px', fontSize: 12 }}>
+                            Reiniciar lista de este día
+                          </button>
+                        ) : (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                            <div style={{ fontSize: 12, fontWeight: 600 }}>¿Archivar la lista de este día y vaciarla?</div>
+                            <div style={{ display: 'flex', gap: 8 }}>
+                              <button type="button" onClick={resetShoppingList} style={{ ...primaryBtnStyle, flex: 1, backgroundColor: palette.danger, color: '#FFFFFF', padding: '8px 12px', fontSize: 12 }}>Sí, reiniciar</button>
+                              <button type="button" onClick={() => setConfirmResetShop(false)} style={{ ...secondaryBtnStyle, flex: 1, padding: '8px 12px', fontSize: 12 }}>Cancelar</button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <div style={{ ...cardStyle, padding: 13 }}>
+                    <button
+                      type="button"
+                      onClick={() => setShowExpensePanel((v) => !v)}
+                      style={{
+                        width: '100%',
+                        background: 'none',
+                        border: 'none',
+                        padding: 0,
+                        color: palette.textPrimary,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <div style={{ textAlign: 'left' }}>
+                        <div style={{ fontSize: 10.5, fontWeight: 700, letterSpacing: '0.07em', color: palette.textMuted }}>GASTO SEMANAL EN COMIDA</div>
+                        <div style={{ fontSize: 14, fontWeight: 700, marginTop: 2 }}>
+                          {currentWeekExpense.totalAmount.toFixed(2)} € <span style={{ fontSize: 12, fontWeight: 500, color: palette.textSecondary }}>· {currentWeekExpense.count} {currentWeekExpense.count === 1 ? 'ticket' : 'tickets'}</span>
+                        </div>
+                      </div>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 600, color: palette.accent }}>
+                        {showExpensePanel ? 'Ocultar' : 'Tickets'}
+                        <Icon name={showExpensePanel ? 'chevronUp' : 'chevronDown'} size={15} />
+                      </span>
+                    </button>
+
+                    {showExpensePanel && (
+                      <div style={{ marginTop: 12, paddingTop: 12, borderTop: `1px solid ${palette.border}`, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                          <span style={{ fontSize: 12, color: palette.textSecondary }}>
+                            Semana {formatShortDate(currentWeekExpense.weekStart)} – {formatShortDate(currentWeekExpense.weekEnd)}
+                          </span>
+                          <button type="button" onClick={() => setShowTicketForm((v) => !v)} style={{ ...secondaryBtnStyle, padding: '6px 10px', fontSize: 11.5, color: palette.accent }}>
+                            <Icon name="plus" size={13} />{showTicketForm ? 'Cerrar' : 'Añadir ticket'}
+                          </button>
+                        </div>
+
+                        {showTicketForm && (
+                          <form onSubmit={handleAddTicket} style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 10, borderRadius: 12, backgroundColor: palette.elevatedBg, border: `1px solid ${palette.border}` }}>
+                            <input type="text" placeholder="Supermercado o establecimiento" value={ticketStore} onChange={(e) => setTicketStore(e.target.value)} style={{ ...inputStyle, padding: '9px 11px', fontSize: 13 }} />
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                              <input type="number" inputMode="decimal" step="0.01" placeholder="Importe (€)" value={ticketAmount} onChange={(e) => setTicketAmount(e.target.value)} style={{ ...inputStyle, padding: '9px 11px', fontSize: 13 }} />
+                              <input type="date" value={ticketDate} onChange={(e) => setTicketDate(e.target.value)} style={{ ...inputStyle, padding: '9px 11px', fontSize: 13 }} />
+                            </div>
+                            <input type="text" placeholder="Nota opcional" value={ticketNote} onChange={(e) => setTicketNote(e.target.value)} style={{ ...inputStyle, padding: '8px 11px', fontSize: 12.5 }} />
+                            <div>
+                              <label style={{ display: 'block', fontSize: 11, color: palette.textMuted, marginBottom: 4 }}>Foto del ticket</label>
+                              <input type="file" accept="image/*" capture="environment" onChange={handleTicketPhotoFile} style={{ ...inputStyle, padding: '7px 9px', fontSize: 11.5 }} />
+                              {ticketPhoto && (
+                                <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                                  <img src={ticketPhoto} alt="Vista previa del ticket" style={{ width: 46, height: 46, objectFit: 'cover', borderRadius: 8, border: `1px solid ${palette.border}` }} />
+                                  <button type="button" onClick={() => setTicketPhoto('')} style={{ ...secondaryBtnStyle, padding: '5px 8px', fontSize: 11, color: palette.danger }}>Quitar</button>
+                                </div>
+                              )}
+                            </div>
+                            <button type="submit" style={{ ...primaryBtnStyle, padding: '9px 12px', fontSize: 12.5 }}>Guardar ticket</button>
+                          </form>
+                        )}
+
+                        {weeklyExpenseGroups.length > 0 && (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                            <div style={{ fontSize: 11.5, fontWeight: 700, color: palette.textSecondary }}>Semanas</div>
+                            {weeklyExpenseGroups.map((wk) => {
+                              const maxWeekAmt = Math.max(...weeklyExpenseGroups.map((x) => x.totalAmount), 1);
+                              const barPct = Math.round((wk.totalAmount / maxWeekAmt) * 100);
+                              const isSelectedWeek = wk.weekStart === activeExpenseWeek.weekStart;
+                              return (
+                                <button
+                                  key={wk.weekStart}
+                                  type="button"
+                                  onClick={() => setSelectedExpenseWeek(wk.weekStart)}
+                                  style={{
+                                    width: '100%',
+                                    textAlign: 'left',
+                                    padding: '8px 10px',
+                                    borderRadius: 11,
+                                    border: `1px solid ${isSelectedWeek ? palette.accent : palette.border}`,
+                                    backgroundColor: isSelectedWeek ? palette.accentSoft : palette.elevatedBg,
+                                    color: palette.textPrimary,
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11.5, fontWeight: 700 }}>
+                                    <span>{formatShortDate(wk.weekStart)} – {formatShortDate(wk.weekEnd)} ({wk.count})</span>
+                                    <span style={{ color: palette.accent }}>{wk.totalAmount.toFixed(2)} €</span>
+                                  </div>
+                                  <div style={{ marginTop: 5 }}>
+                                    <ProgressBar value={barPct} color={palette.accent} trackColor={palette.subtleBg} height={4} />
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          <div style={{ fontSize: 11.5, fontWeight: 700, color: palette.textSecondary }}>
+                            Tickets ({formatShortDate(activeExpenseWeek.weekStart)} – {formatShortDate(activeExpenseWeek.weekEnd)})
+                          </div>
+                          {activeExpenseWeek.tickets.length === 0 ? (
+                            <div style={{ fontSize: 12, color: palette.textMuted }}>Sin tickets en esta semana.</div>
+                          ) : (
+                            activeExpenseWeek.tickets.map((tk) => (
+                              <div key={tk.id} style={{ padding: '8px 10px', borderRadius: 11, border: `1px solid ${palette.border}`, backgroundColor: palette.elevatedBg, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                                <div style={{ minWidth: 0, flex: 1 }}>
+                                  <div style={{ fontSize: 12.5, fontWeight: 700 }}>{tk.store} · {Number(tk.amount).toFixed(2)} €</div>
+                                  <div style={{ fontSize: 11, color: palette.textSecondary }}>{formatShortDate(tk.date)}{tk.note ? ` · ${tk.note}` : ''}</div>
+                                </div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                                  {tk.photo && (
+                                    <button type="button" onClick={() => setPreviewTicket(tk)} style={{ ...secondaryBtnStyle, padding: '5px 8px', fontSize: 11, color: palette.accent }}>
+                                      Ver foto
+                                    </button>
+                                  )}
+                                  <button type="button" onClick={() => deleteTicket(tk.id)} style={{ background: 'none', border: 'none', color: palette.danger, cursor: 'pointer', padding: 3 }}>
+                                    <Icon name="trash" size={13} />
+                                  </button>
+                                </div>
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {state.shoppingHistory.length > 0 && (
+                    <div style={{ ...cardStyle, padding: 13 }}>
+                      <button type="button" onClick={() => setShowShopHistory((v) => !v)} style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'none', border: 'none', color: palette.textPrimary, padding: 0, cursor: 'pointer', fontSize: 13, fontWeight: 700 }}>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}><Icon name="history" size={15} />Listas anteriores ({state.shoppingHistory.length})</span>
+                        <Icon name={showShopHistory ? 'chevronUp' : 'chevronDown'} size={16} />
+                      </button>
+                      {showShopHistory && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
+                          {state.shoppingHistory.map((h) => (
+                            <div key={h.id} style={{ padding: '9px 11px', borderRadius: 12, border: `1px solid ${palette.border}`, backgroundColor: palette.elevatedBg }}>
+                              <div style={{ fontSize: 12.5, fontWeight: 700 }}>{formatShortDate(h.date)} · {h.bought}/{h.total} productos</div>
+                              <div style={{ fontSize: 11.5, color: palette.textSecondary, marginTop: 2 }}>{h.items.map((it) => it.name).join(', ')}</div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {tab === 'body' && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                  <div style={cardStyle}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+                      <button type="button" onClick={() => setBodyWeekStart((prev) => addDaysISO(prev, -7))} style={{ ...secondaryBtnStyle, padding: '7px 10px' }}>
+                        <Icon name="chevronLeft" size={15} />
+                      </button>
+                      <div style={{ fontSize: 12.5, fontWeight: 700, color: palette.textSecondary }}>
+                        Semana {formatShortDate(bodyWeekStart)} – {formatShortDate(addDaysISO(bodyWeekStart, 4))}
+                      </div>
+                      <button type="button" onClick={() => setBodyWeekStart((prev) => addDaysISO(prev, 7))} style={{ ...secondaryBtnStyle, padding: '7px 10px' }}>
+                        <Icon name="chevronRight" size={15} />
+                      </button>
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 5 }}>
+                      {bodyWeekDaysData.map((d) => {
+                        const isSelected = d.offset === selectedBodyDayOffset && !showWeeklyAverageBox;
+                        return (
+                          <button
+                            key={d.short}
+                            type="button"
+                            onClick={() => {
+                              setSelectedBodyDayOffset(d.offset);
+                              setShowWeeklyAverageBox(false);
+                              setWeightDate(d.iso);
+                            }}
+                            style={{
+                              padding: '8px 2px',
+                              borderRadius: 12,
+                              border: `1px solid ${isSelected ? palette.accent : palette.border}`,
+                              backgroundColor: isSelected ? palette.accent : palette.elevatedBg,
+                              color: isSelected ? (isDark ? '#07131E' : '#FFFFFF') : palette.textPrimary,
+                              display: 'flex',
+                              flexDirection: 'column',
+                              alignItems: 'center',
+                              gap: 2,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <span style={{ fontSize: 10.5, fontWeight: 700 }}>{d.short}</span>
+                            <span style={{ fontSize: 10.5, fontWeight: 600, opacity: isSelected ? 0.95 : 0.78 }}>
+                              {d.latest ? `${d.latest.weight}` : '—'}
+                            </span>
+                          </button>
+                        );
+                      })}
+
+                      <button
+                        type="button"
+                        onClick={() => setShowWeeklyAverageBox((v) => !v)}
+                        style={{
+                          padding: '8px 2px',
+                          borderRadius: 12,
+                          border: `1px solid ${showWeeklyAverageBox ? palette.accent : palette.border}`,
+                          backgroundColor: showWeeklyAverageBox ? palette.accent : palette.subtleBg,
+                          color: showWeeklyAverageBox ? (isDark ? '#07131E' : '#FFFFFF') : palette.accent,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: 2,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <span style={{ fontSize: 9.5, fontWeight: 800, lineHeight: 1.05, textAlign: 'center' }}>Media semanal</span>
+                        <span style={{ fontSize: 10.5, fontWeight: 700 }}>
+                          {bodyWeekAverage ? `${bodyWeekAverage.avg}` : '—'}
+                        </span>
+                      </button>
+                    </div>
+
+                    {showWeeklyAverageBox ? (
+                      <div style={{ marginTop: 12, padding: 12, borderRadius: 14, backgroundColor: palette.elevatedBg, border: `1px solid ${palette.border}` }}>
+                        <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.07em', color: palette.accent }}>MEDIA SEMANAL DE PESO</div>
+                        <div style={{ fontSize: 22, fontWeight: 700, marginTop: 2 }}>
+                          {bodyWeekAverage ? `${bodyWeekAverage.avg} kg` : 'Sin datos esta semana'}
+                        </div>
+                        <div style={{ fontSize: 12, color: palette.textSecondary, marginTop: 2 }}>
+                          {bodyWeekAverage
+                            ? `Calculada sobre ${bodyWeekAverage.count} ${bodyWeekAverage.count === 1 ? 'día registrado' : 'días registrados'} (Lun–Vie)`
+                            : 'Registra pesos de lunes a viernes para calcular la media'}
+                        </div>
+                      </div>
+                    ) : (
+                      <div style={{ marginTop: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                        <div>
+                          <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.07em', color: palette.accent }}>
+                            PESO · {selectedBodyDay.label.toUpperCase()} ({formatShortDate(selectedBodyDay.iso)})
+                          </div>
+                          <div style={{ fontSize: 23, fontWeight: 700, marginTop: 2 }}>
+                            {selectedBodyDay.latest ? `${selectedBodyDay.latest.weight} kg` : 'Sin registro'}
+                          </div>
+                          {selectedBodyDay.latest?.note && (
+                            <div style={{ fontSize: 12, color: palette.textSecondary }}>{selectedBodyDay.latest.note}</div>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setWeightDate(selectedBodyDay.iso);
+                            setWeightFormOpen((v) => !v);
+                          }}
+                          style={{ ...primaryBtnStyle, padding: '10px 13px', fontSize: 12.5 }}
+                        >
+                          <Icon name={weightFormOpen ? 'close' : 'plus'} size={15} />
+                          {weightFormOpen ? 'Cerrar' : 'Registrar peso'}
+                        </button>
+                      </div>
+                    )}
+
+                    {weightFormOpen && (
+                      <form onSubmit={handleWeightSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 14, paddingTop: 14, borderTop: `1px solid ${palette.border}` }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                          <div>
+                            <label style={{ display: 'block', fontSize: 11, color: palette.textMuted, marginBottom: 4 }}>Peso (kg)</label>
+                            <input type="number" inputMode="decimal" step="any" placeholder="Ej. 74.5" value={weightInput} onChange={(e) => setWeightInput(e.target.value)} style={inputStyle} />
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontSize: 11, color: palette.textMuted, marginBottom: 4 }}>Fecha</label>
+                            <input type="date" value={weightDate} onChange={(e) => setWeightDate(e.target.value)} style={inputStyle} />
+                          </div>
+                        </div>
+                        <input type="text" placeholder="Notas opcionales" value={weightNote} onChange={(e) => setWeightNote(e.target.value)} style={{ ...inputStyle, padding: '10px 12px', fontSize: 14 }} />
+                        <button type="submit" style={{ ...primaryBtnStyle, width: '100%' }}>Guardar peso</button>
+                      </form>
+                    )}
+
+                    <div style={{ marginTop: 14 }}>
+                      <WeightChart logs={state.weightLogs} palette={palette} isDark={isDark} />
+                    </div>
+
+                    {sortedWeights.length > 0 && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 7, marginTop: 12 }}>
+                        {sortedWeights.map((wItem) => (
+                          <div key={wItem.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '9px 12px', borderRadius: 12, backgroundColor: palette.elevatedBg, border: `1px solid ${palette.border}` }}>
+                            <div>
+                              <span style={{ fontSize: 14, fontWeight: 700 }}>{wItem.weight} kg</span>
+                              <span style={{ fontSize: 12, color: palette.textSecondary, marginLeft: 8 }}>{formatShortDate(wItem.date)}</span>
+                              {wItem.note && <div style={{ fontSize: 12, color: palette.textMuted, marginTop: 2 }}>{wItem.note}</div>}
+                            </div>
+                            <button type="button" onClick={() => deleteWeightEntry(wItem.id)} style={{ background: 'none', border: 'none', color: palette.danger, cursor: 'pointer', padding: 4 }}>
+                              <Icon name="trash" size={15} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div style={cardStyle}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                      <div>
+                        <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.07em', color: palette.accent }}>MEDIDAS CORPORALES · LUNES</div>
+                        <h2 style={{ margin: '2px 0 0', fontSize: 17, fontWeight: 700 }}>Control semanal en cm</h2>
+                        <div style={{ fontSize: 12, color: palette.textSecondary, marginTop: 2 }}>
+                          Solo los lunes · {mondayMeasurements.length} {mondayMeasurements.length === 1 ? 'registro' : 'registros'}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMeasureDate(bodyWeekStart);
+                          setMeasureFormOpen((v) => !v);
+                        }}
+                        style={{ ...primaryBtnStyle, padding: '10px 13px', fontSize: 12.5 }}
+                      >
+                        <Icon name={measureFormOpen ? 'close' : 'plus'} size={15} />
+                        {measureFormOpen ? 'Cerrar' : 'Medidas lunes'}
+                      </button>
+                    </div>
+
+                    {measureFormOpen && (
+                      <form onSubmit={handleMeasurementSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 14, paddingTop: 14, borderTop: `1px solid ${palette.border}` }}>
+                        <div style={{ fontSize: 12, color: palette.textSecondary }}>Las medidas corporales se registran cada lunes.</div>
+                        <div>
+                          <label style={{ display: 'block', fontSize: 11, color: palette.textMuted, marginBottom: 4 }}>Lunes de referencia</label>
+                          <input
+                            type="date"
+                            value={measureDate}
+                            onChange={(e) => setMeasureDate(getMondayISO(e.target.value || todayISO))}
+                            style={inputStyle}
+                          />
+                        </div>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                          {BODY_FIELDS.map((f) => (
+                            <div key={f.key}>
+                              <label style={{ display: 'block', fontSize: 11, color: palette.textSecondary, marginBottom: 4 }}>{f.label} (cm)</label>
+                              <input type="number" inputMode="decimal" step="any" placeholder="cm" value={measureValues[f.key]} onChange={(e) => setMeasureValues((prev) => ({ ...prev, [f.key]: e.target.value }))} style={{ ...inputStyle, padding: '9px 11px', fontSize: 14 }} />
+                            </div>
+                          ))}
+                        </div>
+                        <button type="submit" style={{ ...primaryBtnStyle, width: '100%', marginTop: 4 }}>Guardar medidas del lunes</button>
+                      </form>
+                    )}
+
+                    {mondayMeasurements.length > 0 && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 14 }}>
+                        {mondayMeasurements.map((mRec, idx) => {
+                          const prevRec = mondayMeasurements[idx + 1];
+                          return (
+                            <div key={mRec.id} style={{ padding: 12, borderRadius: 14, backgroundColor: palette.elevatedBg, border: `1px solid ${palette.border}` }}>
+                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                                <span style={{ fontSize: 13, fontWeight: 700 }}>{formatReadableDate(mRec.date)}</span>
+                                <button type="button" onClick={() => deleteMeasurementEntry(mRec.id)} style={{ background: 'none', border: 'none', color: palette.danger, cursor: 'pointer', padding: 2 }}>
+                                  <Icon name="trash" size={14} />
+                                </button>
+                              </div>
+                              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                                {BODY_FIELDS.filter((f) => mRec.values?.[f.key] !== undefined).map((f) => {
+                                  const val = mRec.values[f.key];
+                                  const prevVal = prevRec?.values?.[f.key];
+                                  const diff = prevVal !== undefined ? +(val - prevVal).toFixed(1) : null;
+                                  return (
+                                    <div key={f.key} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '6px 9px', borderRadius: 9, backgroundColor: palette.cardBg, fontSize: 12 }}>
+                                      <span style={{ color: palette.textSecondary }}>{f.label}</span>
+                                      <span>
+                                        <strong>{val} cm</strong>
+                                        {diff !== null && diff !== 0 && <span style={{ color: palette.textMuted, marginLeft: 4 }}>({diff > 0 ? `+${diff}` : diff})</span>}
+                                      </span>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => { setQuickMode('task'); setQuickAddOpen(true); }}
+              title="Añadir rápido"
+              style={{
+                position: 'fixed',
+                right: 20,
+                bottom: 'calc(env(safe-area-inset-bottom, 16px) + 82px)',
+                width: 48,
+                height: 48,
+                borderRadius: 999,
+                backgroundColor: palette.accent,
+                color: isDark ? '#07131E' : '#FFFFFF',
+                border: 'none',
+                boxShadow: '0 10px 24px rgba(0, 0, 0, 0.28)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+                zIndex: 45,
+              }}
+            >
+              <Icon name="plus" size={22} strokeWidth={2.4} />
+            </button>
+
+            <nav
+              style={{
+                position: 'fixed',
+                left: 0,
+                right: 0,
+                bottom: 0,
+                backgroundColor: palette.dockBg,
+                backdropFilter: 'blur(16px)',
+                WebkitBackdropFilter: 'blur(16px)',
+                borderTop: `1px solid ${palette.border}`,
+                paddingBottom: 'env(safe-area-inset-bottom, 8px)',
+                zIndex: 40,
+              }}
+            >
+              <div style={{ maxWidth: 460, margin: '0 auto', display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', padding: '6px 6px 4px' }}>
+                {[
+                  { id: 'shop', label: 'Compra', icon: 'cart' },
+                  { id: 'agenda', label: 'Agenda', icon: 'calendar' },
+                  { id: 'home', label: 'Inicio', icon: 'home' },
+                  { id: 'workout', label: 'Entreno', icon: 'dumbbell' },
+                  { id: 'body', label: 'Cuerpo', icon: 'chart' },
+                ].map((item) => {
+                  const active = tab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setTab(item.id)}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        padding: '6px 2px',
+                        borderRadius: 12,
+                        color: active ? palette.accent : palette.textSecondary,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        gap: 3,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <Icon name={item.icon} size={20} strokeWidth={active ? 2.3 : 1.8} />
+                      <span style={{ fontSize: 10.5, fontWeight: active ? 700 : 500 }}>{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </nav>
+
+            {taskModalOpen && (
+              <div
+                style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.55)', zIndex: 70, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}
+                onClick={() => setTaskModalOpen(false)}
+              >
+                <form
+                  onSubmit={saveTaskForm}
+                  onClick={(e) => e.stopPropagation()}
+                  style={{
+                    width: '100%',
+                    maxWidth: 460,
+                    backgroundColor: palette.cardBg,
+                    borderTopLeftRadius: 24,
+                    borderTopRightRadius: 24,
+                    padding: '20px 18px calc(env(safe-area-inset-bottom, 16px) + 20px)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 12,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <h3 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>{editingTaskId ? 'Editar tarea' : 'Nueva tarea'}</h3>
+                    <button type="button" onClick={() => setTaskModalOpen(false)} style={{ background: 'none', border: 'none', color: palette.textSecondary, cursor: 'pointer' }}>
+                      <Icon name="close" size={20} />
+                    </button>
+                  </div>
+                  <input type="text" placeholder="Nombre de la tarea" value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} autoFocus style={inputStyle} />
+                  <textarea rows={2} placeholder="Descripción opcional" value={taskDesc} onChange={(e) => setTaskDesc(e.target.value)} style={{ ...inputStyle, resize: 'none' }} />
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: 11, color: palette.textMuted, marginBottom: 4 }}>Día</label>
+                      <input type="date" value={taskDate} onChange={(e) => setTaskDate(e.target.value)} style={inputStyle} />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: 11, color: palette.textMuted, marginBottom: 4 }}>Hora (opcional)</label>
+                      <input type="time" value={taskTime} onChange={(e) => setTaskTime(e.target.value)} style={inputStyle} />
+                    </div>
+                  </div>
+                  <button type="submit" style={{ ...primaryBtnStyle, width: '100%', marginTop: 4 }}>
+                    {editingTaskId ? 'Guardar cambios' : 'Guardar tarea'}
+                  </button>
+                </form>
+              </div>
+            )}
+
+            {quickAddOpen && (
+              <div
+                style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.55)', zIndex: 70, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}
+                onClick={() => setQuickAddOpen(false)}
+              >
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  style={{
+                    width: '100%',
+                    maxWidth: 460,
+                    backgroundColor: palette.cardBg,
+                    borderTopLeftRadius: 24,
+                    borderTopRightRadius: 24,
+                    padding: '20px 18px calc(env(safe-area-inset-bottom, 16px) + 20px)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 12,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <h3 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>Añadir rápido</h3>
+                    <button type="button" onClick={() => setQuickAddOpen(false)} style={{ background: 'none', border: 'none', color: palette.textSecondary, cursor: 'pointer' }}>
+                      <Icon name="close" size={20} />
+                    </button>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+                    {[{ id: 'task', label: 'Tarea' }, { id: 'shop', label: 'Compra' }, { id: 'weight', label: 'Peso' }].map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setQuickMode(m.id)}
+                        style={{
+                          padding: '8px 10px',
+                          borderRadius: 11,
+                          border: `1px solid ${quickMode === m.id ? palette.accent : palette.border}`,
+                          backgroundColor: quickMode === m.id ? palette.accentSoft : palette.elevatedBg,
+                          color: quickMode === m.id ? palette.accent : palette.textPrimary,
+                          fontSize: 12,
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                  {quickMode === 'task' && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!taskTitle.trim()) return;
+                        const newTask = { id: uid('task'), title: taskTitle.trim(), description: '', time: '', date: todayISO, completed: false, createdAt: Date.now() };
+                        setState((prev) => ({ ...prev, tasks: [...prev.tasks, newTask] }));
+                        setTaskTitle('');
+                        setQuickAddOpen(false);
+                        showToast('Tarea añadida a hoy');
+                      }}
+                      style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
+                    >
+                      <input type="text" placeholder="Tarea para hoy..." value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} autoFocus style={inputStyle} />
+                      <button type="submit" style={primaryBtnStyle}>Guardar tarea</button>
+                    </form>
+                  )}
+                  {quickMode === 'shop' && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!shopName.trim()) return;
+                        addShoppingItem(shopName, shopQty, '', selectedShopDayISO);
+                        setShopName('');
+                        setShopQty('');
+                        setQuickAddOpen(false);
+                      }}
+                      style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
+                    >
+                      <input type="text" placeholder="Producto..." value={shopName} onChange={(e) => setShopName(e.target.value)} autoFocus style={inputStyle} />
+                      <input type="text" placeholder="Cantidad (opcional)" value={shopQty} onChange={(e) => setShopQty(e.target.value)} style={inputStyle} />
+                      <button type="submit" style={primaryBtnStyle}>Guardar producto</button>
+                    </form>
+                  )}
+                  {quickMode === 'weight' && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!weightInput) return;
+                        addWeightEntry(weightInput, todayISO, weightNote);
+                        setWeightInput('');
+                        setWeightNote('');
+                        setQuickAddOpen(false);
+                      }}
+                      style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
+                    >
+                      <input type="number" inputMode="decimal" step="any" placeholder="Peso en kg..." value={weightInput} onChange={(e) => setWeightInput(e.target.value)} autoFocus style={inputStyle} />
+                      <input type="text" placeholder="Nota opcional" value={weightNote} onChange={(e) => setWeightNote(e.target.value)} style={inputStyle} />
+                      <button type="submit" style={primaryBtnStyle}>Guardar peso</button>
+                    </form>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {activeHistoryExercise && (
+              <div
+                style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.6)', zIndex: 80, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+                onClick={() => setHistoryExerciseId(null)}
+              >
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  style={{ width: '100%', maxWidth: 420, maxHeight: '80dvh', overflowY: 'auto', backgroundColor: palette.cardBg, borderRadius: 22, padding: 18, border: `1px solid ${palette.border}` }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+                    <div>
+                      <div style={{ fontSize: 11, fontWeight: 700, color: palette.textMuted }}>HISTORIAL DE EJERCICIO</div>
+                      <h3 style={{ margin: '2px 0 0', fontSize: 17, fontWeight: 700 }}>{activeHistoryExercise.exercise.name}</h3>
+                    </div>
+                    <button type="button" onClick={() => setHistoryExerciseId(null)} style={{ background: 'none', border: 'none', color: palette.textSecondary, cursor: 'pointer' }}>
+                      <Icon name="close" size={20} />
+                    </button>
+                  </div>
+                  {(state.workoutLogs[activeHistoryExercise.exercise.id] || []).length === 0 ? (
+                    <div style={{ fontSize: 13, color: palette.textSecondary, padding: '16px 0', textAlign: 'center' }}>
+                      Aún no hay sesiones guardadas para este ejercicio. Al pulsar "Finalizar entrenamiento" se registrará aquí.
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      {(state.workoutLogs[activeHistoryExercise.exercise.id] || []).map((logItem, idx) => (
+                        <div key={logItem.id || idx} style={{ padding: 12, borderRadius: 14, backgroundColor: palette.elevatedBg, border: `1px solid ${palette.border}` }}>
+                          <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 6 }}>{formatReadableDate(logItem.date)}</div>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                            {logItem.sets.map((s, sIdx) => (
+                              <div key={sIdx} style={{ fontSize: 12, color: palette.textSecondary }}>
+                                <strong>Serie {sIdx + 1}:</strong> {s.kg ? `${s.kg} kg` : '—'} · {s.reps ? `${s.reps} repeticiones` : '—'}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {editingSessionId && (
+              <div
+                style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.65)', zIndex: 82, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}
+                onClick={() => setEditingSessionId(null)}
+              >
+                <form
+                  onSubmit={saveEditedSession}
+                  onClick={(e) => e.stopPropagation()}
+                  style={{
+                    width: '100%',
+                    maxWidth: 460,
+                    maxHeight: '86dvh',
+                    overflowY: 'auto',
+                    backgroundColor: palette.cardBg,
+                    borderTopLeftRadius: 24,
+                    borderTopRightRadius: 24,
+                    padding: '20px 18px calc(env(safe-area-inset-bottom, 16px) + 20px)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 12,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <h3 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>Editar sesión guardada</h3>
+                    <button type="button" onClick={() => setEditingSessionId(null)} style={{ background: 'none', border: 'none', color: palette.textSecondary, cursor: 'pointer' }}>
+                      <Icon name="close" size={20} />
+                    </button>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: 11, color: palette.textMuted, marginBottom: 4 }}>Fecha</label>
+                      <input type="date" value={editSessionDate} onChange={(e) => setEditSessionDate(e.target.value)} style={inputStyle} />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: 11, color: palette.textMuted, marginBottom: 4 }}>Grupo muscular</label>
+                      <input type="text" value={editSessionMuscle} onChange={(e) => setEditSessionMuscle(e.target.value)} style={inputStyle} />
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {editSessionEntries.map((en, exIdx) => (
+                      <div key={en.exerciseId || exIdx} style={{ padding: 12, borderRadius: 14, backgroundColor: palette.elevatedBg, border: `1px solid ${palette.border}` }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                          <span style={{ fontSize: 13, fontWeight: 700 }}>{en.exerciseName}</span>
+                          <button type="button" onClick={() => toggleEditSessionEntryCompleted(exIdx)} style={{ ...secondaryBtnStyle, padding: '4px 9px', fontSize: 11, color: en.completed ? palette.accent : palette.textSecondary }}>
+                            {en.completed ? 'Completado' : 'Pendiente'}
+                          </button>
+                        </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          {normalizeSets(en.sets, en.seriesCount).map((st, sIdx) => (
+                            <div key={sIdx} style={{ display: 'grid', gridTemplateColumns: '64px 1fr 1fr', gap: 6, alignItems: 'center' }}>
+                              <span style={{ fontSize: 11, fontWeight: 700, color: palette.textMuted }}>S{sIdx + 1}</span>
+                              <input type="number" inputMode="decimal" step="any" placeholder="kg" value={st.kg} onChange={(e) => updateEditSessionSet(exIdx, sIdx, 'kg', e.target.value)} style={{ ...inputStyle, padding: '7px 9px', fontSize: 13 }} />
+                              <input type="number" inputMode="numeric" step="1" placeholder="reps" value={st.reps} onChange={(e) => updateEditSessionSet(exIdx, sIdx, 'reps', e.target.value)} style={{ ...inputStyle, padding: '7px 9px', fontSize: 13 }} />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+                    <button
+                      type="button"
+                      onClick={() => deleteSavedSession(editingSessionId)}
+                      style={{ ...secondaryBtnStyle, color: palette.danger, borderColor: palette.danger, padding: '12px 14px' }}
+                    >
+                      <Icon name="trash" size={16} />Borrar sesión
+                    </button>
+                    <button type="submit" style={{ ...primaryBtnStyle, flex: 1 }}>Guardar cambios</button>
+                  </div>
+                </form>
+              </div>
+            )}
+
+            {previewTicket && (
+              <div
+                style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.72)', zIndex: 85, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
+                onClick={() => setPreviewTicket(null)}
+              >
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  style={{ width: '100%', maxWidth: 420, maxHeight: '86dvh', overflowY: 'auto', backgroundColor: palette.cardBg, borderRadius: 22, padding: 16, border: `1px solid ${palette.border}`, display: 'flex', flexDirection: 'column', gap: 10 }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <div>
+                      <div style={{ fontSize: 15, fontWeight: 700 }}>{previewTicket.store} · {Number(previewTicket.amount).toFixed(2)} €</div>
+                      <div style={{ fontSize: 12, color: palette.textSecondary }}>{formatReadableDate(previewTicket.date)}{previewTicket.note ? ` · ${previewTicket.note}` : ''}</div>
+                    </div>
+                    <button type="button" onClick={() => setPreviewTicket(null)} style={{ background: 'none', border: 'none', color: palette.textSecondary, cursor: 'pointer' }}>
+                      <Icon name="close" size={20} />
+                    </button>
+                  </div>
+                  {previewTicket.photo && (
+                    <img src={previewTicket.photo} alt={`Ticket ${previewTicket.store}`} style={{ width: '100%', height: 'auto', borderRadius: 14, display: 'block' }} />
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      }
+
+      ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+    </script>
+  </body>
+</html>
